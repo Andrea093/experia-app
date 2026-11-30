@@ -52,6 +52,12 @@ export const bankToModuleQuestion = (q, bank) => {
     evidencia: q.evidencia,
   }
   if (q.image) out.image = q.image
+  // 'between': la imagen va entre `question` y `questionAfter` (challenges.jsx).
+  if (q.imagePosition) out.imagePosition = q.imagePosition
+  if (q.questionAfter) out.questionAfter = q.questionAfter
+  // Componente de la rejilla CEINFES (Matemáticas): viaja copiado con la
+  // pregunta, como la evidencia, para los informes.
+  if (q.componente) out.componente = q.componente
   if (q.optionImages) out.optionImages = [...q.optionImages]
   if (q.explanation) out.explanation = q.explanation
   if (q.passageId && bank?.passages?.[q.passageId]) out.passage = bank.passages[q.passageId]

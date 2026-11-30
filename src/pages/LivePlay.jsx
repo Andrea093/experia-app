@@ -1,7 +1,7 @@
 import React from 'react'
 import { Btn } from '../components/ui.jsx'
-import { LiveQuestionView } from '../components/LiveQuestionView.jsx'
-import { joinLiveSession } from '../lib/liveClient.js'
+import { LiveQuestionView, ClassExitNotice } from '../components/LiveQuestionView.jsx'
+import { joinLiveSession, useClassPresence } from '../lib/liveClient.js'
 import { primeAudio, isMuted, toggleMute } from '../lib/sound.js'
 // =============================================
 // EXPERIA — Modo Aula en Vivo · Estudiante (página pública, sin login)
@@ -112,6 +112,9 @@ const SEGUNDOS_PARA_SALIR = 60
 const LivePlay = () => {
   const [participant, setParticipant] = React.useState(null)
   const [cuenta, setCuenta] = React.useState(null)   // null = la clase sigue viva
+  // Presencia en la clase (el profesor ve quién sale): hasta que termine.
+  const presence = useClassPresence(participant?.session_id,
+    participant && { pid: participant.id, name: participant.nombre || 'Estudiante' }, cuenta === null)
 
   // Reanuda si ya se había unido (refresco de página)
   React.useEffect(() => {
@@ -147,6 +150,7 @@ const LivePlay = () => {
   return (
     <>
       <MuteFab />
+      {cuenta === null && <ClassExitNotice count={presence.returns} onClose={presence.dismiss} />}
       {!participant
         ? <JoinForm onJoined={setParticipant} />
         : <LiveQuestionView participant={participant} Wrap={Center}

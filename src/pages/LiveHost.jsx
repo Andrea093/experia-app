@@ -12,13 +12,17 @@ import { auditRounds, describeRoundProblems } from '../lib/saberGuide.js'
 import { LivePassage, hintDelayMs, OptionImage, optionsLayout, Countdown } from '../components/LiveQuestionView.jsx'
 import { LivePresentation, Podium, AwayIndicator } from '../components/LivePresentation.jsx'
 import { QuestionMetaChips, StrategyTip } from '../components/LiveQuestionMeta.jsx'
+import { sessionReport, competenciaRows, componenteRows, recomendaciones, aggregate } from '../lib/liveReport.js'
+import { Kpi, KpiRow, BarRow, CompetenciaBars, SectionTitle, RecoList, NivelChip } from '../components/ReportBlocks.jsx'
+import { parentEmailHtml } from '../lib/parentEmail.js'
 import { optionOrder, liveSeed } from '../lib/liveShuffle.js'
 import {
   createLiveSession, liveGotoModule, liveCompleteModuleForParticipants,
   liveSetPhase, liveGoto, liveEnd, saveLiveClosingNotes, saveLiveActivityChoice,
   applyLiveTimeLimit, LIVE_QUESTION_SECONDS, LIVE_TIME_OPTIONS,
   fetchSession, fetchParticipants, fetchAnswerCounts,
-  subscribeSession, subscribeParticipants, unsubscribe, subscribeFocus,
+  subscribeSession, subscribeParticipants, unsubscribe, subscribeFocus, watchClassPresence,
+  fetchSessionAnswers, sendParentReports,
 } from '../lib/liveClient.js'
 import { primeAudio, isMuted, toggleMute, sStart, sReveal, sPodium, sSuspense, SUSPENSE_MS } from '../lib/sound.js'
 // =============================================
@@ -110,10 +114,86 @@ const LIVE_REPORT_PRINT_CSS = `
 // final y agregar comentarios generales de la sesión. Los comentarios se
 // guardan en live_sessions.closing_notes (0061); el resto del informe se
 // arma con datos que ya existen (participantes/ranking) — no hay tabla nueva.
-const ClosingReport = ({ session, parts, onSaved, awayLog = {} }) => {
+// Alertas de salida de la clase para el profesor (Presence): avisos que se
+// apilan arriba a la derecha 12 s, más un recuadro fijo con quién sigue fuera.
+const ClassExitAlerts = ({ alerts, fuera, onClose }) => {
+  if (!alerts.length && !fuera.length) return null
+  return (
+    <div className="no-print" style={{ position: 'fixed', top: 14, right: 14, zIndex: 7000, width: 'min(340px, calc(100% - 28px))',
+      display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: 'none' }}>
+      {alerts.map(a => (
+        <div key={a.id} role="alert" style={{ pointerEvents: 'auto', display: 'flex', gap: 10, alignItems: 'flex-start', padding: '11px 13px',
+          borderRadius: 14, background: a.kind === 'exit' ? '#FEE2E2' : '#FEF3C7', border: `1.5px solid ${a.kind === 'exit' ? '#EF4444' : '#F59E0B'}`,
+          color: '#1A1A2E', boxShadow: '0 10px 30px rgba(0,0,0,.2)', animation: 'fadeUp .25s ease both' }}>
+          <span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>{a.kind === 'exit' ? '🚪' : '👀'}</span>
+          <div style={{ flex: 1, fontSize: 13.5, lineHeight: 1.45 }}>
+            <b>{a.name || 'Un estudiante'}</b> {a.kind === 'exit' ? 'salió de la clase.' : 'dejó la pestaña de la clase.'}
+          </div>
+          <button type="button" onClick={() => onClose(a.id)} aria-label="Cerrar aviso"
+            style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 15, color: '#1A1A2E', padding: 2 }}>✕</button>
+        </div>
+      ))}
+      {fuera.length > 0 && (
+        <div style={{ pointerEvents: 'auto', padding: '9px 12px', borderRadius: 12, background: 'rgba(26,26,46,.92)', color: '#fff',
+          fontSize: 12.5, lineHeight: 1.5, boxShadow: '0 10px 30px rgba(0,0,0,.25)' }}>
+          <b>🚪 Fuera de la clase ahora ({fuera.length}):</b> {fuera.map(p => [p.nombre, p.apellido].filter(Boolean).join(' ')).join(', ')}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const StudentCells = ({ st }) => (
+  <>
+    <td style={{ padding: '5px 4px', textAlign: 'right' }}>{st ? `${st.correct}/${st.total}` : '—'}{st?.pct != null && <span style={{ color: '#888' }}> ({st.pct}%)</span>}</td>
+    <td style={{ padding: '5px 4px', textAlign: 'right' }}>{st?.answered ? <NivelChip nivel={st.nivel} /> : <span style={{ color: '#888' }}>Sin responder</span>}</td>
+  </>
+)
+
+const ClosingReport = ({ session, parts, onSaved, awayLog = {}, exitLog = {} }) => {
   const hasAway = Object.keys(awayLog).length > 0
-  const [open, setOpen]       = React.useState(false)
+  const hasExit = Object.keys(exitLog).length > 0
+  // Nov 2026: el informe se abre solo al terminar la clase (antes había que pedirlo).
+  const [open, setOpen]       = React.useState(true)
   const [notes, setNotes]     = React.useState(session.closing_notes || '')
+  const [answers, setAnswers] = React.useState(null)   // live_answers calificadas de la sesión
+  const [ansErr, setAnsErr]   = React.useState('')
+  const [mail, setMail]       = React.useState(null)   // { sending } | { result } | { error }
+  React.useEffect(() => {
+    if (!open) return
+    let alive = true
+    fetchSessionAnswers(session.id).then(a => { if (alive) setAnswers(a) })
+      .catch(e => { if (alive) setAnsErr(e?.message || String(e)) })
+    return () => { alive = false }
+  }, [open, session.id])
+  const rep = React.useMemo(() => answers ? sessionReport(answers, parts) : null, [answers, parts])
+  const byStudent = React.useMemo(() => {
+    const m = {}
+    ;(answers || []).forEach(a => { (m[a.participant_id] ||= []).push(a) })
+    return m
+  }, [answers])
+
+  // Un correo por estudiante con su informe (solo los que tienen cuenta y
+  // acudiente registrado: el servidor filtra y devuelve a quién no le llegó).
+  const enviarPadres = async () => {
+    if (!rep) return
+    const conRespuestas = rep.students.filter(s => s.answered > 0)
+    if (!conRespuestas.length) { alert('Nadie respondió preguntas calificadas en esta clase.'); return }
+    if (!window.confirm(`Se enviará el informe para la familia de ${conRespuestas.length} estudiante(s) al correo de su acudiente registrado. ¿Continuar?`)) return
+    setMail({ sending: true })
+    const fecha = new Date(session.ended_at || Date.now()).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })
+    const reports = conRespuestas.map(st => ({
+      participant_id: st.id,
+      html: parentEmailHtml({ studentName: st.name, sessionTitle: session.title, fecha, mine: aggregate(byStudent[st.id] || []),
+        curso: rep.agg, puesto: parts.findIndex(p => p.id === st.id) + 1, total: parts.length }),
+    }))
+    try { setMail({ result: await sendParentReports(session.id, reports) }) }
+    catch (e) {
+      const msg = e?.message || String(e)
+      setMail({ error: /not found|404|Failed to send/i.test(msg)
+        ? 'El servicio de correo aún no está activo (falta publicar la función send-parent-reports en Supabase).' : msg })
+    }
+  }
   const [saving, setSaving]   = React.useState(false)
   const [savedAt, setSavedAt] = React.useState(null)
 
@@ -146,8 +226,25 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {} }) => {
 
       <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
         <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--dark)', margin: 0 }}>Informe de cierre</h2>
-        <Btn variant="gradient" size="sm" onClick={() => window.print()}>🖨️ Descargar informe</Btn>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Btn variant="secondary" size="sm" disabled={!rep || mail?.sending} onClick={enviarPadres}>
+            {mail?.sending ? 'Enviando…' : '📧 Enviar informe a padres'}
+          </Btn>
+          <Btn variant="gradient" size="sm" onClick={() => window.print()}>🖨️ Descargar informe</Btn>
+        </div>
       </div>
+      {mail?.result && (
+        <div className="no-print" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 12, background: '#DCFCE7', color: '#14532D', fontSize: 13, lineHeight: 1.5 }}>
+          ✅ Enviados: <b>{mail.result.sent}</b>.
+          {mail.result.sin_correo?.length > 0 && <> Sin correo de acudiente registrado: {mail.result.sin_correo.join(', ')}.</>}
+          {mail.result.fallidos?.length > 0 && <> No se pudo enviar a: {mail.result.fallidos.join(', ')}.</>}
+        </div>
+      )}
+      {mail?.error && (
+        <div className="no-print" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 12, background: '#FEE2E2', color: '#7F1D1D', fontSize: 13 }}>
+          No se pudo enviar: {mail.error}
+        </div>
+      )}
 
       <div id="live-report-print" style={{ background: '#fff', color: '#1a1a2e' }}>
         <div style={{ textAlign: 'center', marginBottom: 20 }}>
@@ -171,9 +268,36 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {} }) => {
           </tbody>
         </table>
 
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, color: '#666', marginBottom: 8 }}>
-          Resultado final
-        </div>
+        {ansErr && <p style={{ fontSize: 12, color: '#B91C1C' }}>No se pudieron cargar las respuestas: {ansErr}</p>}
+        {!rep && !ansErr && <p style={{ fontSize: 12, color: '#666' }}>Calculando resultados…</p>}
+        {rep && <>
+          <KpiRow>
+            <Kpi icon="👥" label="Participaron" value={`${rep.respondieron}/${rep.participantes}`} hint="respondieron al menos una pregunta" />
+            <Kpi icon="❓" label="Preguntas" value={rep.total} hint="calificadas en la clase" />
+            <Kpi icon="🎯" label="Acierto del curso" value={rep.promedio != null ? `${rep.promedio}%` : '—'} color={rep.nivelPromedio?.color} hint={rep.nivelPromedio?.label} />
+            {rep.mejor && <Kpi icon="💪" label="Fortaleza" value={`${rep.mejor.pct}%`} color="#15803D" hint={rep.mejor.short} />}
+            {rep.peor && rep.peor !== rep.mejor && <Kpi icon="🛠️" label="A reforzar" value={`${rep.peor.pct}%`} color="#B91C1C" hint={rep.peor.short} />}
+          </KpiRow>
+          {competenciaRows(rep.agg).length > 0 && <>
+            <SectionTitle>Aciertos por competencia</SectionTitle>
+            <CompetenciaBars groups={competenciaRows(rep.agg)} />
+          </>}
+          {componenteRows(rep.agg).length > 0 && <>
+            <SectionTitle>Aciertos por componente</SectionTitle>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {componenteRows(rep.agg).map(r => <BarRow key={r.label} label={r.label} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} />)}
+            </div>
+          </>}
+          <SectionTitle color="#EC671A">Recomendaciones generales para las próximas clases</SectionTitle>
+          <RecoList items={recomendaciones(rep.agg, 'docente', 4)} empty="El curso superó el 70 % en todas las competencias evaluadas. ¡Sigan así!" />
+          {rep.sinResponder > 0 && (
+            <p style={{ fontSize: 12.5, color: '#92400E', margin: '10px 0 0' }}>
+              ⚠️ {rep.sinResponder} estudiante(s) dejaron preguntas sin responder: revise la tabla para hacerles seguimiento.
+            </p>
+          )}
+        </>}
+
+        <SectionTitle color="#1a1a2e">Resultado por estudiante</SectionTitle>
         <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse', marginBottom: 22 }}>
           <thead>
             <tr style={{ borderBottom: '2px solid #1a1a2e' }}>
@@ -181,12 +305,15 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {} }) => {
               <th style={{ textAlign: 'left', padding: '6px 4px' }}>Nombre</th>
               <th style={{ textAlign: 'left', padding: '6px 4px', width: 100 }}>Salón</th>
               {hasAway && <th style={{ textAlign: 'right', padding: '6px 4px', width: 110 }}>Salió de la pestaña</th>}
+              {hasExit && <th style={{ textAlign: 'right', padding: '6px 4px', width: 110 }}>Salió de la clase</th>}
+              {rep && <th style={{ textAlign: 'right', padding: '6px 4px', width: 90 }}>Aciertos</th>}
+              {rep && <th style={{ textAlign: 'right', padding: '6px 4px', width: 100 }}>Nivel</th>}
               <th style={{ textAlign: 'right', padding: '6px 4px', width: 70 }}>Puntaje</th>
             </tr>
           </thead>
           <tbody>
             {parts.length === 0 ? (
-              <tr><td colSpan={hasAway ? 5 : 4} style={{ padding: '12px 4px', color: '#888', fontStyle: 'italic' }}>Sin participantes.</td></tr>
+              <tr><td colSpan={4 + (hasAway ? 1 : 0) + (hasExit ? 1 : 0) + (rep ? 2 : 0)} style={{ padding: '12px 4px', color: '#888', fontStyle: 'italic' }}>Sin participantes.</td></tr>
             ) : parts.map((p, i) => (
               <tr key={p.id} style={{ borderBottom: '1px solid #e5e5e5' }}>
                 <td style={{ padding: '5px 4px', color: '#888' }}>{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</td>
@@ -194,6 +321,10 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {} }) => {
                 <td style={{ padding: '5px 4px', color: '#555' }}>{p.salon || '—'}</td>
                 {hasAway && <td style={{ padding: '5px 4px', textAlign: 'right', color: awayLog[p.id] ? '#92400E' : '#888' }}>
                   {awayLog[p.id] ? `${awayLog[p.id].count} ${awayLog[p.id].count === 1 ? 'vez' : 'veces'}` : '—'}</td>}
+                {hasExit && <td style={{ padding: '5px 4px', textAlign: 'right', color: exitLog[p.id] ? '#92400E' : '#888' }}>
+                  {exitLog[p.id] ? [exitLog[p.id].exits && `${exitLog[p.id].exits} ${exitLog[p.id].exits === 1 ? 'salida' : 'salidas'}`,
+                    exitLog[p.id].aways && `${exitLog[p.id].aways} de pestaña`].filter(Boolean).join(' · ') : '—'}</td>}
+                {rep && <StudentCells st={rep.students.find(x => x.id === p.id)} />}
                 <td style={{ padding: '5px 4px', textAlign: 'right', fontWeight: 700 }}>{p.score}</td>
               </tr>
             ))}
@@ -479,6 +610,54 @@ const Control = ({ session: initial, moduleList, onExit }) => {
     return () => unsubscribe(ch)
   }, [session.id])
 
+  // Presencia en la clase (nov 2026): quién tiene la clase abierta. Alerta si un
+  // estudiante SALE de la clase (cerró la pestaña, se fue a otra parte de la
+  // app, perdió conexión) o deja la pestaña, en cualquier fase. Un corte breve
+  // de red no alerta: la salida se confirma a los 5 s si no ha vuelto.
+  // `exitLog[pid] = { name, exits, aways }` alimenta el informe de cierre.
+  const [present, setPresent] = React.useState({})
+  const [exitLog, setExitLog] = React.useState({})
+  const [exitAlerts, setExitAlerts] = React.useState([])   // [{ id, pid, name, kind }]
+  const prevPresent = React.useRef({})
+  const pendingExit = React.useRef({})
+  const ended = session.status === 'ended' || session.phase === 'podium'
+  const endedRef = React.useRef(ended)
+  endedRef.current = ended
+  React.useEffect(() => {
+    const alertar = (pid, name, kind) => {
+      if (endedRef.current) return
+      setExitLog(l => {
+        const cur = l[pid] || { name, exits: 0, aways: 0 }
+        return { ...l, [pid]: { ...cur, name: name || cur.name, [kind === 'exit' ? 'exits' : 'aways']: cur[kind === 'exit' ? 'exits' : 'aways'] + 1 } }
+      })
+      const id = `${pid}-${Date.now()}`
+      setExitAlerts(a => [...a.slice(-4), { id, pid, name, kind }])
+      setTimeout(() => setExitAlerts(a => a.filter(x => x.id !== id)), 12000)
+      sReveal()
+    }
+    const ch = watchClassPresence(session.id, now => {
+      const before = prevPresent.current
+      Object.values(before).forEach(p => {
+        if (!now[p.pid] && !pendingExit.current[p.pid]) {
+          pendingExit.current[p.pid] = setTimeout(() => {
+            delete pendingExit.current[p.pid]
+            if (!prevPresent.current[p.pid]) alertar(p.pid, p.name, 'exit')
+          }, 5000)
+        }
+      })
+      Object.values(now).forEach(p => {
+        if (pendingExit.current[p.pid]) { clearTimeout(pendingExit.current[p.pid]); delete pendingExit.current[p.pid] }
+        if (p.away && before[p.pid] && !before[p.pid].away) alertar(p.pid, p.name, 'away')
+      })
+      prevPresent.current = now
+      setPresent(now)
+    })
+    return () => { unsubscribe(ch); Object.values(pendingExit.current).forEach(clearTimeout); pendingExit.current = {} }
+  }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Unidos a la clase que no la tienen abierta ahora (solo los de la clase
+  // guiada o el PIN que ya se conectaron alguna vez en este panel).
+  const fueraAhora = parts.filter(p => exitLog[p.id] && (!present[p.id] || present[p.id].away))
+
   // Sonidos al cambiar de fase
   const prevPhase = React.useRef(session.phase)
   React.useEffect(() => {
@@ -673,8 +852,10 @@ const Control = ({ session: initial, moduleList, onExit }) => {
 
   // Modo presentación (por defecto): reemplaza al panel. El panel no se monta
   // debajo — su selector de actividad aplicaría dos veces la preferencia.
+  const exitBox = <ClassExitAlerts alerts={exitAlerts} fuera={fueraAhora} onClose={id => setExitAlerts(a => a.filter(x => x.id !== id))} />
   if (presenting) return (
     <>
+      {exitBox}
       {showPodium && <Confetti />}
       <LivePresentation session={session} moduleList={moduleList} parts={parts} counts={counts} busy={busy}
         view={view} actions={actions} qSeconds={qSeconds} onTimeChange={changeTime}
@@ -685,6 +866,7 @@ const Control = ({ session: initial, moduleList, onExit }) => {
 
   return (
     <div style={{ height: '100%', overflow: 'auto', background: 'var(--bg)' }}>
+      {exitBox}
       {showPodium && <Confetti />}
       <div style={{ maxWidth: (currentModule?.content || []).some(s => s.type === 'slides') ? 1180 : 820, margin: '0 auto', padding: '24px 20px 60px' }}>
         {/* Cabecera: PIN + QR + participantes */}
@@ -861,7 +1043,7 @@ const Control = ({ session: initial, moduleList, onExit }) => {
         )}
 
         {/* Informe de cierre: resultados + comentarios generales de la sesión */}
-        {showPodium && <ClosingReport session={session} parts={parts} onSaved={setSession} awayLog={awayLog} />}
+        {showPodium && <ClosingReport session={session} parts={parts} onSaved={setSession} awayLog={awayLog} exitLog={exitLog} />}
 
         {/* Controles del profesor */}
         {!showPodium && (

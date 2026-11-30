@@ -567,7 +567,9 @@ const MathTeX = ({ tex, display = false }) => {
 };
 
 // Convierte el markup en nodos React (anidamiento vía recursión).
-const RICH_RE = /\*\*([\s\S]+?)\*\*|\{\{(#[0-9a-fA-F]{3,8})\|([\s\S]+?)\}\}|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/;
+// Imagen: URL absoluta o ruta del propio sitio ("/preguntas/…": figuras del
+// banco intercaladas en el enunciado, ver scripts/banco-preguntas/matematicas.py).
+const RICH_RE = /\*\*([\s\S]+?)\*\*|\{\{(#[0-9a-fA-F]{3,8})\|([\s\S]+?)\}\}|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+|\/[^\s)/][^\s)]*)\)/;
 const parseRich = (text) => {
   if (text == null || text === '') return null;
   const out = [];

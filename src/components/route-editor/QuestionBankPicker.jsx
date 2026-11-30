@@ -37,7 +37,7 @@ const BankCard = ({ q, n, passage, underHeader, inModule, usedIn, onToggle }) =>
             <DiffChip d={q.difficulty} />
             {info && <span style={chip('var(--purple-bg)', 'var(--purple)')} title={`Afirmación ${info.afirmacion.n}. ${info.afirmacion.text}`}>{info.competencia.short} · {info.code}</span>}
             {q.topic && <span style={chip('var(--bg-alt)', 'var(--muted)')}>{q.topic.length > 48 ? q.topic.slice(0, 46) + '…' : q.topic}</span>}
-            {q.image && <span style={chip('#DBEAFE', '#1D4ED8')}>🖼️ Imagen</span>}
+            {(q.image || q.question.includes('![')) && <span style={chip('#DBEAFE', '#1D4ED8')}>🖼️ Imagen</span>}
             {usedIn && <span style={chip('var(--purple-bg)', 'var(--purple)')} title="Ya está en otro módulo de esta ruta">También en: {usedIn}</span>}
             {q.review && <span style={chip('#FEE2E2', '#B91C1C')} title={q.review}>⚠️ Revisar</span>}
           </div>
@@ -47,12 +47,14 @@ const BankCard = ({ q, n, passage, underHeader, inModule, usedIn, onToggle }) =>
           ) : (
             <RichText as="p" style={{ fontSize: 13, color: 'var(--dark)', lineHeight: 1.45, margin: 0,
               display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-              {q.question}
+              {/* Plegada: las figuras intercaladas no caben en tres líneas. */}
+              {q.question.replace(/!\[[^\]\n]*\]\([^)\s]*\)/g, '🖼️')}
             </RichText>
           )}
           {open && (
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
               {q.image && <ZoomImg src={q.image} alt="Imagen de la pregunta" style={{ maxWidth: '100%', maxHeight: 320, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--border)', background: '#fff' }} />}
+              {q.questionAfter && <QuestionText as="p" style={{ fontSize: 13, color: 'var(--dark)', lineHeight: 1.45, margin: 0 }}>{q.questionAfter}</QuestionText>}
               {q.options.map((o, i) => (
                 <div key={i} style={{ fontSize: 12.5, color: i === q.correct ? 'var(--success)' : 'var(--text-sec)', fontWeight: i === q.correct ? 700 : 500 }}>
                   {String.fromCharCode(65 + i)}) <RichText>{o}</RichText>{i === q.correct && ' ✓'}

@@ -1,14 +1,15 @@
-"""Ampliación del banco (nov 2026): 295 preguntas de nivel alto y muy alto.
+"""Ampliación del banco (nov 2026): 245 preguntas de nivel alto y muy alto.
 
-Once documentos, cada uno con su formato. Se AGREGAN al final del banco: los
+Nueve documentos, cada uno con su formato (los dos de Matemáticas —cuadernillo
+y prueba diagnóstica, mate-51..100— se retiraron en nov 2026, cuando el banco
+de Matemáticas pasó a matematicas.py). Se AGREGAN al final del banco: los
 ids existentes, sus dificultades y las rondas predeterminadas no cambian (por
 eso no hace falta migración: las nuevas se eligen desde "Elegir del banco").
 
     parse_all(work)  → lo llama parse.py: {'items': [...], 'passages': {...}}
     AMP_*            → lo usa curate.py: correcciones, pistas y explicaciones
 
-Numeración: mate-51..75 cuadernillo · mate-76..100 prueba diagnóstica ·
-bio/fis/qui-26..55 · lec-76..100 vol. I · lec-101..125 vol. II ·
+Numeración: bio/fis/qui-26..55 · lec-76..100 vol. I · lec-101..125 vol. II ·
 lec-126..140 vol. III · lec-141..160 infografías · soc-50..79 Sociales ·
 soc-80..119 Competencias Ciudadanas.
 """
@@ -26,8 +27,6 @@ DOCS = {
     f'{DIR}/lectura-infografias.docx': ('amp-li.txt', 'li'),
     f'{DIR}/sociales-nivel-alto.docx': ('amp-so.txt', 'so'),
     f'{DIR}/competencias-ciudadanas.docx': ('amp-ci.txt', 'ci'),
-    f'{DIR}/matematicas-cuadernillo.docx': ('amp-mc.txt', 'mc'),
-    f'{DIR}/matematicas-diagnostica.docx': ('amp-md.txt', 'md'),
 }
 
 IMG = re.compile(r'\[IMG:/?media/([^\]]+?)\.png\]')
@@ -387,190 +386,10 @@ def parse_ci(w):
     return out, {}
 
 
-def parse_mc(w):
-    ls = lines(w, 'amp-mc.txt')
-    t = next(i for i, l in enumerate(ls) if l.startswith('CLAVE DE RESPUESTAS'))
-    keys, n = {}, None
-    for l in ls[t:]:
-        m = re.match(r'^(\d+)\. Respuesta ([A-D]) · (.*)$', l)
-        if m:
-            n = int(m.group(1))
-            keys[n] = dict(key=m.group(2), niv=m.group(3), exp='')
-        elif n and l.startswith('Matriz'):
-            break
-        elif n and not keys[n]['exp']:
-            keys[n]['exp'] = clean(l)
-    blocks, cur = [], None
-    for l in ls[6:t]:
-        if ' | ' in l or '  |  ' in l:
-            content = re.sub(r'^(\[L\d/N\d+\]\s*|\d+\.\s*)', '', l).split('|')[0].strip()
-            cur = dict(content=content, comp='', lines=[])
-            blocks.append(cur)
-        elif l.startswith('Competencia:'):
-            cur['comp'] = l.split(':', 1)[1].strip().rstrip('.')
-        elif cur:
-            cur['lines'].append(l)
-    out = []
-    for i, b in enumerate(blocks, 1):
-        stem, opts = split_options(b['lines'])
-        k = keys[i]
-        out.append(item('mat', i, 'mc', 'Matemáticas — cuadernillo nivel alto', stem, opts, letter(k['key']), k['exp'],
-                        level(k['niv']), f"{b['comp']} — {b['content']}", imgs_of(b['lines'])))
-    return out, {}
-
-
-# La prueba diagnóstica de Matemáticas llega con las potencias aplanadas en el
-# .docx (x2 por x², (1.10)t por (1.10)^t), opciones dentro de tablas y varias
-# claves contradictorias: se transcribe a mano, pregunta por pregunta, contra el
-# documento. Las diferencias de fondo están comentadas.
-MD = [
-    (['Un puente colgante tiene un cable de suspensión en forma de parábola con ecuación y = 0,005x² − 0,2x + 10, donde x e y están en metros. Para instalar una estructura de refuerzo vertical se requiere determinar el punto más bajo del cable.',
-      '¿Cuál es la coordenada exacta (x, y) del punto mínimo del cable de suspensión?'],
-     ['(20, 8)', '(20, 6)', '(40, 6)', '(40, 8)'], 0, 'Alto', 'Formulación y ejecución — Geometría analítica', None,
-     'Como a = 0,005 > 0, el mínimo está en el vértice: x = −b / (2a) = 0,2 / 0,01 = 20. Entonces y = 0,005(400) − 0,2(20) + 10 = 2 − 4 + 10 = 8. El vértice es (20, 8).'),
-    (['Una entidad financiera ofrece dos esquemas de inversión para un capital inicial C₀ > 0:',
-      'Esquema A: interés simple anual del 12 % durante t años.', 'Esquema B: interés compuesto anual del 10 %, capitalizable anualmente durante t años.',
-      r'Los montos se representan con las funciones \( C_A(t) = C_0(1 + 0{,}12t) \) y \( C_B(t) = C_0(1{,}10)^t \).',
-      'Un analista afirma que el Esquema A siempre generará un monto mayor que el Esquema B para cualquier tiempo t > 0.',
-      '¿Cuál de las siguientes afirmaciones evalúa correctamente la conclusión del analista?'],
-     ['La afirmación es correcta, porque una tasa de interés simple del 12 % siempre produce mayores rendimientos que una tasa de interés compuesto del 10 %.',
-      'La afirmación es incorrecta, porque, aunque el Esquema A produce un monto mayor durante los primeros años, el crecimiento exponencial del Esquema B hace que eventualmente lo supere.',
-      'La afirmación es correcta, porque el interés simple aumenta de manera constante y el interés compuesto solo genera mayores rendimientos cuando la tasa anual es superior al 12 %.',
-      'La afirmación es incorrecta, porque el Esquema B produce un monto mayor desde el primer año, debido a que los intereses se capitalizan anualmente.'],
-     1, 'Alto', 'Argumentación — Crecimiento exponencial', None,
-     'Dividiendo entre C₀: al año 1, A = 1,12 y B = 1,10; al año 2, A = 1,24 y B = 1,21 (gana A). Al año 5, A = 1,60 y B ≈ 1,61; al año 10, A = 2,20 y B ≈ 2,59 (gana B). A tiene ventaja al principio, pero la capitalización hace que B lo supere.'),
-    (['En un laboratorio de control de calidad, el 80 % de los componentes proviene de la Planta X y el 20 % de la Planta Y. El 5 % de los componentes de la Planta X son defectuosos, mientras que el 10 % de los de la Planta Y son defectuosos. Se selecciona un componente al azar y resulta ser defectuoso.',
-      '¿Cuál es la probabilidad de que este componente defectuoso provenga de la Planta Y?'],
-     ['1/3 (aprox. 33,3 %)', '1/2 (50,0 %)', '2/5 (40,0 %)', '1/5 (20,0 %)'], 0, 'Alto', 'Interpretación y representación — Probabilidad condicional', None,
-     'P(defectuoso) = 0,80 × 0,05 + 0,20 × 0,10 = 0,04 + 0,02 = 0,06. Por Bayes, P(Y | defectuoso) = 0,02 / 0,06 = 1/3.'),
-    # El Word decía costo 2 en la pared lateral, pero su solución usa costo 1 y da
-    # r = 5. Con costo 2 sale r³ = 250 (r ≈ 6,3), que no está entre las opciones.
-    ([r'Se desea construir un contenedor cilíndrico cerrado con un volumen fijo de \( V = 250\pi \text{ cm}^3 \). El costo del material es de 1 por cm², tanto para la base y la tapa como para la pared lateral.',
-      '¿Qué radio r de la base minimiza el costo total de fabricación del contenedor?'],
-     ['r = 5 cm', 'r = 10 cm', 'r = 2,5 cm', 'r = 5√2 cm'], 0, 'Muy alto', 'Formulación y ejecución — Optimización', None,
-     r'Como \( h = 250/r^2 \), el costo es \( C(r) = 2\pi r^2 + 2\pi r h = 2\pi r^2 + \dfrac{500\pi}{r} \). Derivando: \( C^\prime(r) = 4\pi r - \dfrac{500\pi}{r^2} = 0 \), de donde \( r^3 = 125 \) y r = 5 cm.'),
-    (['Un conjunto de datos de salarios en una empresa de 100 empleados tiene una media de $ 3.500.000 y una mediana de $ 2.100.000. Se contrata a un ejecutivo con un salario de $ 45.000.000.',
-      '¿Cómo se ven afectadas la media y la mediana tras la incorporación del nuevo ejecutivo?'],
-     ['La media se incrementa significativamente, mientras que la mediana se mantiene prácticamente inalterada.',
-      'Ambas medidas se incrementan exactamente en la misma proporción.',
-      'La mediana se incrementa significativamente y la media permanece constante.',
-      'Ninguna de las dos medidas sufre cambio alguno.'], 0, 'Alto', 'Argumentación — Medidas de tendencia central', None,
-     'La media es muy sensible a los valores atípicos: un salario tan alto eleva el promedio. La mediana es robusta: solo se desplaza media posición en el orden de los datos.'),
-    (['Con base en la información de los diagramas de caja, un docente afirma: “El grupo B tuvo un desempeño más homogéneo que el grupo A, aunque su puntaje promedio se vio afectado por un caso excepcional”.',
-      '¿Esta afirmación es válida y por qué?'],
-     ['No es válida, porque el grupo A tiene un rango intercuartílico mayor, lo que indica que fue más homogéneo.',
-      'Sí es válida, porque la caja del grupo B es más estrecha (menor rango intercuartílico) y presenta un valor atípico superior.',
-      'No es válida, porque los diagramas de caja no permiten evidenciar valores atípicos, solo la media.',
-      'Sí es válida, porque el grupo B tiene la mediana más alta, lo que garantiza mayor homogeneidad.'],
-     1, 'Muy alto', 'Interpretación y representación — Aleatorio', 'image2',
-     'La homogeneidad se lee en el ancho de la caja (rango intercuartílico). La caja de B es más angosta: su 50 % central está más agrupado. Además, el punto aislado arriba es un valor atípico, que puede jalar la media hacia arriba: el “caso excepcional” del docente.'),
-    (['En el plano cartesiano se ubica un triángulo rectángulo ABC con vértices en A(0,0), B(8,0) y C(8,6). Se desea inscribir una circunferencia dentro del triángulo (circunferencia inscrita).',
-      '¿Cuál es la ecuación de la circunferencia inscrita?'],
-     ['(x − 6)² + (y − 2)² = 4', '(x − 4)² + (y − 3)² = 9', '(x − 5)² + (y − 2)² = 4', '(x − 8)² + (y − 6)² = 16'],
-     0, 'Muy alto', 'Formulación y ejecución — Geométrico-métrico', 'image3',
-     'Los catetos miden AB = 8 y BC = 6, y la hipotenusa AC = 10. El radio inscrito en un triángulo rectángulo es r = (a + b − c) / 2 = (8 + 6 − 10) / 2 = 2. El centro está a 2 unidades de la base y a 2 del cateto vertical x = 8: (6, 2). La ecuación es (x − 6)² + (y − 2)² = 4.'),
-    # La opción C estaba incompleta en el Word ("t = 3log₂").
-    ([r'Un cultivo de bacterias crece según la función \( P(t) = P_0 \, e^{kt} \), donde P(t) es la población en el tiempo t (en horas) y k es una constante positiva. Un biólogo observa que la población se duplica cada 3 horas.',
-      'Si en t = 0 hay 1.000 bacterias, ¿cuál de las siguientes expresiones representa correctamente el tiempo t necesario para que la población alcance las 10.000 bacterias?'],
-     [r'\( t = \dfrac{3\ln(10)}{\ln(2)} \)', r'\( t = \dfrac{\ln(10)}{3\ln(2)} \)', r'\( t = 3\log_{2}(10) \)', 'Tanto A como C son matemáticamente equivalentes y correctas.'],
-     3, 'Muy alto', 'Argumentación — Variacional', None,
-     r'Como se duplica cada 3 horas, \( k = \ln(2)/3 \). Para multiplicar por 10: \( e^{kt} = 10 \), así que \( t = \dfrac{3\ln(10)}{\ln(2)} \). Y por cambio de base, \( \dfrac{\ln(10)}{\ln(2)} = \log_{2}(10) \): A y C son la misma expresión.'),
-    # El enunciado no daba para llegar a ninguna opción: P quedaba indeterminado,
-    # la explicación del Word llegaba a 200√3/3 (no estaba entre las opciones) y el
-    # dibujo era otro problema (una torre, con AD = 60 m). Se reescribe sobre la
-    # diagonal, con esa misma cuenta, y se retira la imagen.
-    (['Un topógrafo se encuentra en la esquina A de un terreno rectangular ABCD y mide la distancia hasta la esquina opuesta C. El ángulo ∠BAC mide 30° y el lado AB mide 100 metros.',
-      '¿Cuál es la longitud de la diagonal AC?'],
-     ['50√3 metros', '100√3 metros', r'\( \dfrac{200\sqrt{3}}{3} \) metros', '200 metros'], 2, 'Muy alto', 'Interpretación y representación — Geométrico-métrico', None,
-     r'En el triángulo rectángulo ABC, AB = 100 m es el cateto adyacente al ángulo de 30°: \( \cos(30^\circ) = \dfrac{100}{AC} \). Despejando, \( AC = \dfrac{200}{\sqrt{3}} = \dfrac{200\sqrt{3}}{3} \) metros.'),
-    # El Word decía 0,32 años; la cuenta da 0,31.
-    (['Un inversionista deposita un capital de $ 10.000.000 en un fondo que ofrece una tasa de interés compuesto anual del 8 %. El banco le ofrece dos modalidades de capitalización:',
-      'Modalidad 1: capitalización anual.', 'Modalidad 2: capitalización mensual.',
-      'El inversionista desea retirar su dinero cuando el monto acumulado sea el doble del capital inicial. ¿Cuál es la diferencia en años (aproximada) entre la modalidad 2 y la modalidad 1 para alcanzar dicho objetivo?'],
-     ['La modalidad 2 tarda aproximadamente 0,31 años menos que la modalidad 1.', 'La modalidad 2 tarda aproximadamente 0,08 años menos que la modalidad 1.',
-      'Ambas modalidades tardan exactamente lo mismo.', 'La modalidad 1 tarda menos porque la tasa anual es más alta.'],
-     0, 'Muy alto', 'Formulación y ejecución — Numérico-variacional', None,
-     r'Modalidad 1: \( 2 = (1{,}08)^t \), de donde \( t = \dfrac{\ln 2}{\ln 1{,}08} \approx 9{,}01 \) años. Modalidad 2: \( 2 = \left(1 + \dfrac{0{,}08}{12}\right)^{12t} \), de donde \( t \approx 8{,}69 \) años. La diferencia es de unos 0,31 años: capitalizar con más frecuencia reduce el tiempo.'),
-    (['Sea f(x) = ax² + bx + c una función cuadrática con a > 0. Si el discriminante Δ = b² − 4ac es igual a cero, ¿cuál de las siguientes afirmaciones es necesariamente verdadera?'],
-     ['La gráfica de f(x) intersecta al eje X en dos puntos distintos.', 'La gráfica de f(x) no intersecta al eje X.',
-      'La gráfica de f(x) es tangente al eje X en un único punto.', 'El vértice de la parábola se encuentra en el origen (0,0).'],
-     2, 'Muy alto', 'Argumentación — Numérico', None,
-     'Con discriminante cero hay una única solución real (raíz doble): el vértice toca el eje X en un solo punto, es decir, la parábola es tangente a él. Las opciones A y B corresponden a Δ > 0 y Δ < 0.'),
-    (['Un arquitecto diseña un edificio con forma de prisma recto de base cuadrada. La base tiene lado a y la altura del edificio es h. La diagonal de una de sus caras laterales mide 10 metros y el área de la base es de 36 m².',
-      '¿Cuál es la altura h del edificio?'],
-     ['8 m', '6 m', '4 m', '10 m'], 0, 'Muy alto', 'Interpretación y representación — Espacial-métrico', 'image5',
-     'Como a² = 36, a = 6 m. La diagonal de la cara lateral forma un triángulo rectángulo con la base y la altura: 6² + h² = 10², así que h² = 64 y h = 8 m.'),
-    (['En una urna hay 5 bolas rojas y 3 bolas azules. Se extraen dos bolas al azar, una tras otra, sin reemplazo. ¿Cuál es la probabilidad de que la primera bola sea roja y la segunda sea azul?'],
-     ['15/56', '5/14', '15/64', '3/8'], 0, 'Muy alto', 'Formulación y ejecución — Aleatorio', None,
-     'P(primera roja) = 5/8. Sin reemplazo quedan 7 bolas, 3 de ellas azules: P(segunda azul | primera roja) = 3/7. La probabilidad conjunta es 5/8 × 3/7 = 15/56.'),
-    (['Un estudiante analiza la función g(x) = x³ − 3x² + 2. Al calcular su derivada obtiene g′(x) = 3x² − 6x. Al igualar a cero, encuentra que los puntos críticos son x = 0 y x = 2. Si evalúa la derivada en x = 1, obtiene g′(1) = −3.',
-      '¿Qué puede concluir sobre el comportamiento de la función en x = 1?'],
-     ['Que la función tiene un máximo local en x = 1.', 'Que la función es decreciente en el intervalo que contiene a x = 1.',
-      'Que la función tiene un punto de inflexión en x = 1.', 'Que la función tiene un mínimo local en x = 1.'],
-     1, 'Muy alto', 'Argumentación — Variacional', None,
-     'La primera derivada indica la pendiente. Como g′(1) = −3 es negativa, la función decrece en el intervalo que contiene a x = 1. Los extremos locales están en los puntos críticos x = 0 y x = 2, no en x = 1.'),
-    (['Una circunferencia tiene su centro en el punto (2, 3) y es tangente al eje X. ¿Cuál es la ecuación de dicha circunferencia?'],
-     ['(x − 2)² + (y − 3)² = 9', '(x − 2)² + (y − 3)² = 4', '(x + 2)² + (y + 3)² = 9', '(x − 2)² + (y − 3)² = 3'],
-     0, 'Muy alto', 'Interpretación y representación — Geométrico-métrico', None,
-     'Si es tangente al eje X, la distancia del centro al eje es el radio. El centro está en (2, 3), así que r = 3 y la ecuación es (x − 2)² + (y − 3)² = 3² = 9.'),
-    (['Un comerciante compra un artículo por $ 80.000. Para fijar el precio de venta le aumenta un 30 % al costo. Sin embargo, al momento de venderlo decide hacer un descuento del 20 % sobre el precio de venta fijado. ¿Cuál es la ganancia o pérdida final del comerciante?'],
-     ['Ganancia de $ 3.200', 'Pérdida de $ 4.000', 'Ganancia de $ 4.000', 'No hay ganancia ni pérdida.'], 0, 'Muy alto', 'Formulación y ejecución — Numérico', None,
-     'Con el aumento: 80.000 × 1,30 = 104.000. Con el descuento: 104.000 × 0,80 = 83.200. Ganancia: 83.200 − 80.000 = $ 3.200.'),
-    (['La tabla muestra los resultados de una encuesta realizada a 100 estudiantes de grado 11.° sobre su carrera de preferencia. Si se selecciona un estudiante al azar y se sabe que prefiere Medicina, ¿cuál es la probabilidad de que sea hombre?'],
-     ['1/4', '1/10', '1/2', '1/5'], 0, 'Muy alto', 'Argumentación — Aleatorio', 'image6',
-     'Prefieren Medicina 10 + 30 = 40 estudiantes, de los cuales 10 son hombres: P(hombre | Medicina) = 10/40 = 1/4.'),
-    (['El costo de producir x unidades de un artículo está dado por C(x) = 0,01x² + 5x + 100 dólares. El precio de venta por unidad es de 10 dólares. ¿Cuál es la cantidad de unidades x que maximiza la utilidad (ingreso − costo)?'],
-     ['250 unidades', '500 unidades', '100 unidades', '50 unidades'], 0, 'Muy alto', 'Formulación y ejecución — Variacional', None,
-     'U(x) = 10x − (0,01x² + 5x + 100) = −0,01x² + 5x − 100. Es una parábola que abre hacia abajo: el máximo está en x = −b / (2a) = −5 / (−0,02) = 250 unidades.'),
-    (['En un sistema de coordenadas, una recta pasa por los puntos (2, −1) y (4, 5). ¿Cuál es la ecuación de la recta perpendicular a esta que pasa por el punto (0, 0)?'],
-     ['y = −(1/3)x', 'y = 3x', 'y = −3x', 'y = (1/3)x'], 0, 'Muy alto', 'Interpretación y representación — Geométrico-métrico', None,
-     'La pendiente de la recta es (5 − (−1)) / (4 − 2) = 3. La perpendicular tiene el recíproco negativo, −1/3, y como pasa por (0, 0) su ecuación es y = −(1/3)x.'),
-    ([r'Un estudiante observa la secuencia 2, 5, 10, 17, 26… y afirma que su término n-ésimo se puede modelar con la función cuadrática \( a_n = n^2 + 1 \). ¿Cuál de las siguientes afirmaciones valida o refuta correctamente la hipótesis del estudiante?'],
-     ['La hipótesis es correcta, porque al sumar los términos consecutivos se obtiene la diferencia 2n + 1.', 'La hipótesis es incorrecta, porque la secuencia crece linealmente y no cuadráticamente.',
-      'La hipótesis es correcta, porque el primer término es 1² + 1 = 2 y el segundo es 2² + 1 = 5.', 'La hipótesis es incorrecta, porque las diferencias de segundo orden son iguales a 3 y no a 2.'],
-     2, 'Muy alto', 'Argumentación — Numérico', None,
-     'La función reproduce la secuencia: 1² + 1 = 2, 2² + 1 = 5, 3² + 1 = 10, 4² + 1 = 17. Las diferencias de primer orden son 3, 5, 7, 9 y las de segundo orden son constantes (2), lo que es propio de una función cuadrática.'),
-    # La gráfica del Word dibuja el punto en (3,3) y un radio cercano a 4,4: se retira.
-    (['En el plano cartesiano, una circunferencia tiene su centro en el origen (0, 0) y pasa por el punto (3, 4). Se traza una recta L tangente a la circunferencia exactamente en ese punto.',
-      '¿Cuál es la ecuación de la recta L?'],
-     [r'\( y = -\dfrac{3}{4}x + \dfrac{25}{4} \)', r'\( y = \dfrac{4}{3}x \)', r'\( y = -\dfrac{4}{3}x + 8 \)', r'\( y = \dfrac{3}{4}x + \dfrac{7}{4} \)'],
-     0, 'Muy alto', 'Interpretación y representación — Geométrico-métrico', None,
-     r'El radio hasta (3, 4) tiene pendiente 4/3. La tangente es perpendicular al radio, así que su pendiente es −3/4. Con el punto (3, 4): \( y - 4 = -\dfrac{3}{4}(x - 3) \), es decir, \( y = -\dfrac{3}{4}x + \dfrac{25}{4} \).'),
-    ([r'Un estudiante analiza el límite de la función racional \( f(x) = \dfrac{x^2 - 9}{x - 3} \) cuando x se aproxima a 3. Al evaluar directamente x = 3 obtiene una indeterminación de la forma 0/0. Sin embargo, concluye que el límite existe y es igual a 6.',
-      '¿Cuál de los siguientes argumentos valida rigurosamente la conclusión del estudiante?'],
-     ['Al reemplazar x = 3 en la función original, el resultado es 6.', 'La función es continua en todos los reales, por lo que el límite es igual al valor de la función en x = 3.',
-      'Al factorizar el numerador como (x − 3)(x + 3), se cancela el término (x − 3) y se evalúa x + 3 en x = 3.', 'El límite no existe porque hay una asíntota vertical en x = 3.'],
-     2, 'Muy alto', 'Argumentación — Variacional', None,
-     'Al factorizar la diferencia de cuadrados queda (x − 3)(x + 3) / (x − 3). Cancelar es válido porque x se aproxima a 3 sin ser exactamente 3. Queda x + 3, y evaluando en 3 el límite es 6.'),
-    # La tabla del Word marcaba A (1/6); su propia explicación llega a 2/9, que es lo correcto.
-    (['Se lanzan dos dados. ¿Cuál es la probabilidad de que la suma de los resultados sea mayor o igual a 10, dado que el primer dado cayó en un número par?'],
-     ['1/6', '1/9', '2/9', '1/2'], 2, 'Muy alto', 'Formulación y ejecución — Aleatorio', None,
-     'Si el primer dado es par (2, 4 o 6), hay 3 × 6 = 18 casos posibles. Suman 10 o más: (4,6), (6,4), (6,5) y (6,6), es decir, 4 casos. La probabilidad es 4/18 = 2/9.'),
-    (['La gráfica de una función f(x) tiene un comportamiento lineal decreciente desde x = 0 hasta x = 4, y luego es constante desde x = 4 hasta x = 8. Si f(0) = 10 y f(4) = 2, ¿cuál es el valor de f(6) + f(2)?'],
-     ['10', '8', '6', '12'], 1, 'Muy alto', 'Interpretación y representación — Numérico-variacional', None,
-     'De 0 a 4 la pendiente es (2 − 10) / 4 = −2: f(x) = −2x + 10, así que f(2) = 6. De 4 a 8 la función es constante en 2, así que f(6) = 2. La suma es 6 + 2 = 8.'),
-    # La opción A decía "área = base por altura": faltaba el "sobre dos".
-    (['Una pirámide recta tiene una base cuadrada de lado 8 cm y una altura de 3 cm. Un estudiante afirma que el área de una de sus caras laterales (triángulos) es igual a 20 cm².',
-      '¿El cálculo del estudiante es correcto?'],
-     ['Sí, porque el área del triángulo es base por altura sobre dos, y la altura del triángulo lateral es 5 cm.', 'No, porque el área lateral es (8 × 3) / 2 = 12 cm².',
-      'No, porque la altura de la cara lateral no es 5 cm, es √73 cm.', 'Sí, porque la apotema de la pirámide es igual a la altura de la pirámide.'],
-     0, 'Muy alto', 'Argumentación — Espacial-métrico', None,
-     'La altura de la cara lateral (apotema) sale de Pitágoras con la altura de la pirámide (3 cm) y la mitad del lado de la base (4 cm): √(9 + 16) = 5 cm. El área de la cara es (8 × 5) / 2 = 20 cm².'),
-]
-
-
-def parse_md():
-    out = []
-    for i, (stem, opts, key, niv, comp, image, exp) in enumerate(MD, 1):
-        it = item('mat', i, 'md', 'Matemáticas — prueba diagnóstica', stem, opts, key, exp, niv, comp, [image] if image else [])
-        out.append(it)
-    return out, {}
-
-
 def parse_all(work):
     items, passages = [], {}
     # El orden fija los ids (ver el docstring): no cambiarlo.
-    parts = [parse_mc(work), parse_md(), parse_bi(work), parse_qu(work), parse_fi(work),
+    parts = [parse_bi(work), parse_qu(work), parse_fi(work),
              parse_lectura(work, 'amp-l1.txt', 'l1', 'la', 'Lectura crítica — banco nivel alto, vol. I'),
              parse_lectura(work, 'amp-l2.txt', 'l2', 'lb', 'Lectura crítica — banco nivel alto, vol. II'),
              parse_lectura(work, 'amp-l3.txt', 'l3', 'lc', 'Lectura crítica — banco nivel alto, vol. III'),
@@ -585,12 +404,6 @@ def parse_all(work):
 # Se retiran porque revelan la respuesta, están vacías o no corresponden al
 # enunciado. La pregunta se entiende sin ellas (el enunciado se ajusta en AMP_FIX).
 AMP_DROP_IMAGES = {
-    'mate-53',  # árbol de probabilidad sin valores y con el texto cortado
-    'mate-58',  # el título da la escala ("1 cm representa 3 m")
-    'mate-60',  # muestra "9 × 9 × 8 = 648 claves": es la respuesta
-    'mate-64',  # plano vacío: las dos rectas no se dibujaron
-    'mate-74',  # rotula el centro C(2, −1): es la respuesta
-    'mate-82',  # dibuja el centro (6, 2) sobre la cuadrícula: es la respuesta
     'soc-69',   # matriz con texto ilegible
 }
 
@@ -610,7 +423,6 @@ def _white(box):
 
 AMP_IMG_OPS = {
     ('bi', 'image2'): _crop((0, 0, 309, 271)),    # el pie decía "Trisomía 21"
-    ('md', 'image2'): _crop((0, 0, 498, 338)),    # los recuadros explicaban la respuesta
 }
 
 
@@ -663,11 +475,6 @@ AMP_FIX = {
     'soc-69': lambda q: {**q, 'stem': q['stem'][1:]},
     'soc-77': lambda q: _rep(q, [('soberanías regionales soberanas', 'soberanías regionales')], 'options'),
 
-    # ── Matemáticas (cuadernillo) ──
-    'mate-52': lambda q: _rep(q, [('Según la gráfica, ¿Qué', 'Según la gráfica, ¿qué')]),
-    'mate-64': lambda q: _rep(q, [('Según la intersección de las rectas que modelan ambas compras, ¿cuánto', '¿Cuánto')]),
-    # mate-75: la gráfica llega solo hasta 100 unidades; no muestra lo que pasa después.
-    'mate-75': lambda q: _rep(q, [('pero la gráfica muestra que su predicción se aleja rápidamente de los datos para x>100', 'pero no se tienen datos para x>100')]),
 }
 
 AMP_EXPLAIN = {
@@ -684,58 +491,6 @@ AMP_EXPLAIN = {
 
 # ── Pistas ───────────────────────────────────────────────────────────────────
 AMP_HINTS = {
-    # Matemáticas — cuadernillo
-    'mate-51': 'Mejorar es la diferencia entre el valor final y el inicial, no el valor final. Calcúlala para cada sede.',
-    'mate-52': 'Lee en la gráfica qué ancho da el punto más alto y reemplázalo en 40 − 2x para hallar el largo.',
-    'mate-53': 'Calcula primero el total de quienes aprueban: los del club más los que no están en el club.',
-    'mate-54': 'Usa la distancia entre dos puntos en cada cable y compara los dos resultados.',
-    'mate-55': 'Una tendencia ascendente indica asociación. ¿Eso basta para afirmar que una cosa causa la otra?',
-    'mate-56': 'Busca la medida que depende de la posición central de los datos y no de su valor exacto.',
-    'mate-57': 'El descuento no se aplica sobre 100, sino sobre el precio que ya subió.',
-    'mate-58': 'Primero halla cuántos metros representa cada centímetro del plano.',
-    'mate-59': 'Las primeras 10 unidades ya están pagadas con la tarifa fija: ¿cuántas unidades se cobran aparte?',
-    'mate-60': 'Empieza por el primer dígito: no puede ser 0. ¿Cuántas opciones quedan para cada posición siguiente?',
-    'mate-61': 'Escribe la nueva base y la nueva altura, y multiplícalas.',
-    'mate-62': 'Multiplica cada nota por su porcentaje y suma los dos resultados.',
-    'mate-63': 'Tasa = cambio de volumen ÷ cambio de tiempo. Lee los valores en los minutos 2 y 6.',
-    'mate-64': 'Plantea las dos ecuaciones y súmalas: te da cuánto cuestan juntos un jugo y un sándwich.',
-    'mate-65': 'Reflejar y trasladar mueve la figura sin deformarla. ¿Qué no cambia entonces?',
-    'mate-66': 'Calcula para cada municipio el aumento en usuarios y luego ese aumento como porcentaje de su valor inicial.',
-    'mate-67': 'Tienes el cateto adyacente y buscas el opuesto. ¿Qué razón trigonométrica los relaciona?',
-    'mate-68': 'Prueba un valor un poco mayor que 2, como x = 2,01. ¿Qué pasa con el denominador y con el resultado?',
-    'mate-69': 'Son 7 movimientos en total: basta elegir en cuáles de ellos se sube.',
-    'mate-70': 'Si las longitudes se multiplican por 1,5, el volumen se multiplica por ese factor al cubo.',
-    'mate-71': 'Pregúntate quiénes respondieron la encuesta y quiénes quedaron por fuera.',
-    'mate-72': '¿Cuántos periodos de 3 horas caben en 12 horas? Divide entre 2 esa cantidad de veces.',
-    'mate-73': 'Tienen que funcionar los dos a la vez y son independientes: ¿se suman o se multiplican?',
-    'mate-74': 'Compara con la forma (x − h)² + (y − k)² = r²: fíjate en los signos y en que el 25 es r².',
-    'mate-75': '¿Ajustar bien en un rango garantiza que el modelo funcione fuera de ese rango?',
-    # Matemáticas — prueba diagnóstica
-    'mate-76': 'El punto más bajo de una parábola que abre hacia arriba es su vértice: x = −b / (2a).',
-    'mate-77': 'Compara los dos esquemas en varios años, por ejemplo t = 1, t = 2 y t = 10.',
-    'mate-78': 'Calcula la probabilidad total de que un componente sea defectuoso y mira qué parte viene de la Planta Y.',
-    'mate-79': 'Escribe h en función de r con el volumen, arma el costo y busca dónde su derivada es cero.',
-    'mate-80': 'Un dato extremo altera mucho una de estas medidas y casi nada la otra. ¿Cuál se basa en la posición?',
-    'mate-81': 'La homogeneidad se lee en el ancho de la caja; los casos excepcionales, en los puntos aislados.',
-    'mate-82': 'Radio inscrito de un triángulo rectángulo: r = (a + b − c) / 2. El centro está a r de cada cateto.',
-    'mate-83': 'Halla k con la duplicación cada 3 horas y luego despeja t. Recuerda el cambio de base de los logaritmos.',
-    'mate-84': 'En el triángulo ABC conoces el cateto adyacente al ángulo de 30° y buscas la hipotenusa.',
-    'mate-85': 'Despeja t en cada modalidad. En la mensual, la tasa es 0,08/12 y hay 12t periodos.',
-    'mate-86': 'Discriminante cero significa una sola raíz real. ¿Cómo se ve eso en la gráfica?',
-    'mate-87': 'Con el área de la base sacas el lado. La diagonal, la base y la altura forman un triángulo rectángulo.',
-    'mate-88': 'Después de sacar una roja, ¿cuántas bolas quedan y cuántas de ellas son azules?',
-    'mate-89': 'El signo de la derivada dice si la función sube o baja. ¿Qué signo tiene g′(1)?',
-    'mate-90': 'Si es tangente al eje X, ¿a qué distancia del eje está el centro? Esa distancia es el radio.',
-    'mate-91': 'Aplica primero el aumento y, sobre ese resultado, el descuento. Luego compara con lo que pagó.',
-    'mate-92': 'Mira solo la columna de Medicina: esa es tu nueva base.',
-    'mate-93': 'Arma la utilidad restando costo a ingreso y busca el vértice de la parábola.',
-    'mate-94': 'Calcula la pendiente de la recta; la perpendicular tiene el recíproco con signo contrario.',
-    'mate-95': 'Prueba la fórmula con n = 1, 2, 3 y compara con los términos de la secuencia.',
-    'mate-96': 'La tangente es perpendicular al radio en el punto de contacto.',
-    'mate-97': 'Con una indeterminación 0/0, intenta factorizar el numerador.',
-    'mate-98': 'Si el primer dado es par, hay 18 casos posibles. Cuenta cuáles suman 10 o más.',
-    'mate-99': 'Halla la recta del primer tramo para f(2). En el tramo constante, ¿cuánto vale f(6)?',
-    'mate-100': 'La altura de la cara lateral sale de un triángulo con la altura de la pirámide y la mitad del lado de la base.',
     # Biología
     'bio-26': '¿Qué colores de la luz absorbe mejor la clorofila? ¿Por qué vemos verdes las plantas?',
     'bio-27': 'La variable independiente es la que el investigador cambia; la dependiente, la que mide.',

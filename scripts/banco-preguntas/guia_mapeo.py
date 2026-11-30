@@ -18,18 +18,6 @@ def _expand(prefijo, tabla):
 
 EVIDENCIAS = {}
 
-# Matemáticas: 1.x Interpretación · 2.x Formulación · 3.x Argumentación
-EVIDENCIAS.update(_expand('mate', {
-    '1.1': '4 6 13 26 28 30 37 38 47 51 55 63 66 68 72 78 81 99',
-    '1.2': '8 12 17 20 33 42 43 49 59 84 87 90 94 96',
-    '2.1': '18 19 67 79 93',
-    '2.2': '10 11 62 85 91',
-    '2.3': '5 14 15 22 23 24 25 29 32 39 44 45 50 52 54 57 58 60 64 69 70 74 76 82 88 98',
-    '3.1': '1 2 7 9 16 27 34 36 48 61 65 71 77 80 86 89 95',
-    '3.2': '21 31 35 46 56 75 97',
-    '3.3': '3 40 41 53 73 83 92 100',
-}))
-
 # Ciencias: 1–3 Explicación · 4–5 Uso comprensivo · 6–9 Indagación
 EVIDENCIAS.update(_expand('bio', {
     '2.8': '7 11 19 40 48',

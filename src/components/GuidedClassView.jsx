@@ -1,7 +1,7 @@
 import React from 'react'
 import { useStore, selectActiveCourseTheme } from '../store/store.jsx'
-import { LiveQuestionView, LiveScoreBar } from './LiveQuestionView.jsx'
-import { useLiveParticipants } from '../lib/liveClient.js'
+import { LiveQuestionView, LiveScoreBar, ClassExitNotice } from './LiveQuestionView.jsx'
+import { useLiveParticipants, useClassPresence } from '../lib/liveClient.js'
 import { useMobile } from './ui.jsx'
 import { LessonBody } from '../pages/lesson.jsx'
 import { getCharacter } from '../lib/characters.jsx'
@@ -82,6 +82,12 @@ const GuidedClassViewInner = ({ guided }) => {
   // Una sola suscripción a los participantes: la usan la barra de puntaje
   // (visible en TODAS las pantallas de la clase) y la vista de preguntas.
   const parts = useLiveParticipants(participant?.session_id)
+  // "En la clase" para el profesor mientras esta vista esté abierta: si el
+  // estudiante cierra la pestaña, se va a otra parte o cambia de pestaña, el
+  // panel del profesor lo avisa (Presence, liveClient.useClassPresence).
+  const presence = useClassPresence(participant?.session_id,
+    participant && { pid: participant.id, name: [participant.nombre, participant.apellido].filter(Boolean).join(' ') || 'Estudiante' },
+    !!session && session.status !== 'ended')
 
   if (!session || !participant) return null
   const isRound = currentMod?.type === 'challenge' && (currentMod.ctype === 'quiz' || currentMod.ctype === 'poll')
@@ -95,7 +101,12 @@ const GuidedClassViewInner = ({ guided }) => {
       <LiveScoreBar parts={parts} meId={participant.id} phase={session.phase} progress={progress} />
     </>
   )
-  return <SequenceCtx.Provider value={sequence}>{renderStep(session, participant, currentMod, avatar, tutor, parts, guided.leave)}</SequenceCtx.Provider>
+  return (
+    <SequenceCtx.Provider value={sequence}>
+      {session.status !== 'ended' && <ClassExitNotice count={presence.returns} onClose={presence.dismiss} />}
+      {renderStep(session, participant, currentMod, avatar, tutor, parts, guided.leave)}
+    </SequenceCtx.Provider>
+  )
 }
 
 const renderStep = (session, participant, currentMod, avatar, tutor, parts, leave) => {

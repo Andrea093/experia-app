@@ -65,7 +65,11 @@ export default defineConfig({
         ],
         navigateFallback: '/index.html',
         // Excluye las llamadas a la API de Supabase del caché
-        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//],
+        // ⚠️ Archivos (imágenes, PDF…): abrir una imagen en pestaña nueva es una
+        // NAVEGACIÓN, y sin esta exclusión el service worker respondía con la app
+        // (index.html) en vez de la imagen — "me saca de la plataforma" al ver las
+        // diapositivas de la estructura Saber o las imágenes de las preguntas.
+        navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//, /\/[^/?#]+\.[a-z0-9]{2,5}(?:[?#].*)?$/i],
         runtimeCaching: [],
         cleanupOutdatedCaches: true,
       },

@@ -1,4 +1,4 @@
-// Genera supabase/migrations/0075_rondas_banco_preguntas.sql a partir del
+// Genera las migraciones de las rondas (0075, 0078, 0080, 0084, 0089) a partir del
 // banco de preguntas (src/lib/questionBank.json): las preguntas
 // predeterminadas de la primera ronda (módulo 4) y la ronda final (módulo 6)
 // de cada asignatura van COPIADAS en la migración.
@@ -618,3 +618,113 @@ end $$;
 select estado, curso, detalle from _0084_estado order by estado, curso, detalle;
 `
 writeMigration('0084_equilibrio_competencias_saber.sql', sql84)
+
+// ── 0089: Matemáticas cambia de banco otra vez (nov 2026) ─────────────────────
+// 226 preguntas "dificultad media o alta" con la rejilla CEINFES (ids "mt-NNN")
+// reemplazan a TODO el banco anterior ("mate-NN": documento de 50 + cuadernillo
+// + diagnóstica). Mismas reglas que 0080: solo se reemplazan rondas cuyas
+// preguntas vienen TODAS de un banco anterior de Matemáticas.
+const mateR = { 1: ronda('matematicas', 1), 2: ronda('matematicas', 2) }
+for (const n of [1, 2]) {
+  const c = checkRound('matematicas', mateR[n].questions)
+  if (!c.ok) throw new Error(`0089: la ronda ${n} de Matemáticas no cumple la guía: ${c.problems.join(' ')}`)
+}
+const sql89 = `-- ============================================================
+-- 0089_rondas_matematicas_banco_rejilla.sql
+-- GENERADO por scripts/build-rondas.mjs — no editar a mano.
+--
+-- Matemáticas cambia de banco de preguntas (nov 2026): 226 preguntas de
+-- dificultad media o alta de los productos CEINFES, clasificadas con la
+-- rejilla «códigos guía 2022» (competencia, componente, tema…), reemplazan a
+-- TODO el banco anterior. Los módulos 4 (primera ronda, dificultad media) y 6
+-- (ronda final, dificultad difícil) cambian sus preguntas por:
+--   primera ronda: ${bank.defaults.matematicas.r1.join(', ')}
+--   ronda final:   ${bank.defaults.matematicas.r2.join(', ')}
+-- Ambas cumplen la distribución por competencias de la Guía Saber 11 (4/4/2).
+--
+-- Qué toca, en la familia COMPLETA del curso (base, copias por colegio y
+-- copias de copias):
+--   - Ronda cuyas preguntas vienen TODAS de un banco anterior de Matemáticas
+--     (ids "mat-NN" o "mate-NN", predeterminadas o elegidas por el tutor)
+--     → REEMPLAZADA. Solo cambia challenge_data.questions: título, orden, XP,
+--     progreso de los estudiantes y la guía del bloque se conservan.
+--   - Ronda con preguntas propias del tutor → NO TOCADO (se informa).
+--   - Ronda que ya tiene el banco nuevo ("mt-NNN") → YA APLICADA.
+-- Ids nuevos a propósito: el análisis de ítems agrupa por id y no debe
+-- mezclar respuestas de preguntas distintas.
+-- No cambia funciones: el snapshot de la clase en vivo (0080) ya lleva
+-- questionAfter, optionImages y el texto de apoyo (passage).
+-- Requiere 0080 y 0084. Idempotente. EJECUTAR en Supabase SQL Editor.
+-- ============================================================
+
+drop table if exists _0089_estado;
+create temp table _0089_estado (estado text, curso text, detalle text);
+
+do $$
+declare
+  v_base uuid := (select coalesce(parent_course_id, id) from public.courses where id = ${mat.ref});
+  v_r1 jsonb := ${dollar('mt1', mateR[1])};
+  v_r2 jsonb := ${dollar('mt2', mateR[2])};
+  c record; m record; v_ronda int; v_new jsonb; v_nombre text;
+  v_total int; v_viejas int; v_nuevas int;
+begin
+  if v_base is null then
+    insert into _0089_estado values ('CURSO NO ENCONTRADO', '—', 'No existe el curso de Matemáticas en esta base de datos.');
+    return;
+  end if;
+
+  for c in
+    with recursive fam as (
+      select id from public.courses where id = v_base
+      union
+      select ch.id from public.courses ch join fam on ch.parent_course_id = fam.id
+    )
+    select co.id, co.name, co.draft_modules is not null as has_draft
+      from public.courses co join fam on fam.id = co.id
+     order by co.parent_course_id nulls first, co.name
+  loop
+    -- El borrador guarda los módulos con las preguntas VIEJAS: publicarlo
+    -- deshace esta migración en ese curso.
+    if c.has_draft then
+      insert into _0089_estado values ('BORRADOR PENDIENTE', c.name,
+        'Tiene un borrador sin publicar en el editor de ruta: descartarlo antes de publicar, o volverán las preguntas anteriores.');
+    end if;
+    foreach v_ronda in array array[4, 6] loop
+      v_new := case when v_ronda = 4 then v_r1 else v_r2 end;
+      v_nombre := case when v_ronda = 4 then 'primera ronda' else 'ronda final' end;
+      select * into m from public.course_modules where course_id = c.id and "order" = v_ronda;
+      if m.id is null then
+        insert into _0089_estado values ('SIN MÓDULO ' || v_ronda, c.name, 'La ruta no tiene módulo en esa posición.');
+        continue;
+      end if;
+      if not (m.type = 'challenge' and m.challenge_data->>'bank' = 'matematicas') then
+        insert into _0089_estado values ('NO ES RONDA', c.name,
+          format('%s (%s): no es una ronda del banco (%s). No se cambió.', m.title, v_nombre, m.type));
+        continue;
+      end if;
+      select count(*),
+             count(*) filter (where e->>'id' ~ '^mate?-[0-9]+$'),
+             count(*) filter (where e->>'id' ~ '^mt-[0-9]{3}$')
+        into v_total, v_viejas, v_nuevas
+        from jsonb_array_elements(coalesce(m.challenge_data->'questions', '[]'::jsonb)) as t(e);
+      if v_total > 0 and v_nuevas = v_total then
+        insert into _0089_estado values ('YA APLICADA', c.name, m.title || ' (' || v_nombre || ')');
+      elsif v_viejas = v_total then
+        update public.course_modules
+           set challenge_data = jsonb_set(m.challenge_data, '{questions}', v_new->'questions'),
+               updated_at = now()
+         where id = m.id;
+        insert into _0089_estado values ('REEMPLAZADA', c.name,
+          format('%s (%s): %s preguntas del banco anterior → %s del nuevo.', m.title, v_nombre, v_total, jsonb_array_length(v_new->'questions')));
+      else
+        insert into _0089_estado values ('NO TOCADO', c.name,
+          format('%s (%s): tiene %s preguntas propias del tutor, %s del banco anterior y %s del nuevo. Cámbialas desde el editor de ruta ("Elegir del banco").',
+                 m.title, v_nombre, v_total - v_viejas - v_nuevas, v_viejas, v_nuevas));
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+select estado, curso, detalle from _0089_estado order by estado, curso;
+`
+writeMigration('0089_rondas_matematicas_banco_rejilla.sql', sql89)

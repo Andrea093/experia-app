@@ -45,13 +45,42 @@ def omml(el):
             if bc is not None: b = bc.get(M + 'val') or ''
             if ec is not None: e = ec.get(M + 'val') or ''
         return b + ','.join(''.join(omml(k) for k in c) for c in el.findall(M + 'e')) + e
+    if tag == M + 'nary' and MARKS:
+        pr = el.find(M + 'naryPr')
+        ch = pr.find(M + 'chr') if pr is not None else None
+        op = (ch.get(M + 'val') if ch is not None else None) or '∫'
+        lo, hi = sub('sub'), sub('sup')
+        return op + ('_(%s)' % lo if lo else '') + ('^(%s)' % hi if hi else '') + '(%s)' % sub('e')
     if tag.endswith('Pr'):
         return ''
     if tag == W + 't':
         return el.text or ''
     return ''.join(omml(k) for k in kids)
 
+# Exponentes y subíndices de Word (w:vertAlign): sin esto "cm³" sale "cm3" y
+# "t²+1" sale "t2+1". Solo con --marks (documento de Matemáticas 2026): los
+# demás documentos se volcaron sin esta marca y sus correcciones dependen de eso.
+MARKS = False
+_SUP = str.maketrans('0123456789+-−ntx()', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻ⁿᵗˣ⁽⁾')
+_SUB = str.maketrans('0123456789+-−()', '₀₁₂₃₄₅₆₇₈₉₊₋₋₍₎')
+_PARENT = {}
+
+def _script(t_el, text):
+    r = _PARENT.get(t_el)
+    pr = r.find(W + 'rPr') if r is not None else None
+    va = pr.find(W + 'vertAlign') if pr is not None else None
+    kind = va.get(W + 'val') if va is not None else None
+    if not text.strip() or kind not in ('superscript', 'subscript'):
+        return text
+    if kind == 'superscript':
+        return text.translate(_SUP) if re.fullmatch(r'[0-9+\-−ntx()]+', text) else '^(%s)' % text
+    return text.translate(_SUB) if re.fullmatch(r'[0-9+\-−()]+', text) else '_(%s)' % text
+
 def para_text(p, rmap):
+    if MARKS:
+        for r in p.iter(W + 'r'):
+            for t in r.findall(W + 't'):
+                _PARENT[t] = r
     out = []
     skip = set()
     for el in p.iter():
@@ -64,7 +93,7 @@ def para_text(p, rmap):
             continue
         tag = el.tag
         if tag == W + 't':
-            out.append(el.text or '')
+            out.append(_script(el, el.text or '') if MARKS else (el.text or ''))
         elif tag == W + 'sym':
             out.append(' → ' if el.get(W + 'char') == 'F0E0' else '?')
         elif tag == W + 'tab':
@@ -110,5 +139,6 @@ def dump(path):
     return '\n'.join(lines)
 
 if __name__ == '__main__':
-    src, out = sys.argv[1], sys.argv[2]
+    MARKS = '--marks' in sys.argv
+    src, out = [a for a in sys.argv[1:] if a != '--marks'][:2]
     open(out, 'w', encoding='utf-8').write(dump(src))
