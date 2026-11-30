@@ -16,7 +16,9 @@ const isBlank = (q) => !q.question?.trim() && (q.options || []).every(o => !o?.t
 
 // Pregunta copiada del banco: su evidencia la fija el banco, no se puede cambiar
 // (si no, bastaría con reetiquetar para "cuadrar" el reparto de competencias).
-const isBankQuestionId = (id) => /^(mate|bio|qui|fis|lec|soc)-\d+$/.test(id || '')
+// "mt-NNN": banco de Matemáticas desde nov 2026; "mate-NN": el anterior, que
+// sigue copiado en rondas ya guardadas.
+const isBankQuestionId = (id) => /^(mt|mate|bio|qui|fis|lec|soc)-\d+$/.test(id || '')
 
 // Evidencia de la Guía Saber 11 de una pregunta (obligatoria en una ronda).
 const EvidenceSelect = ({ area, question, onChange }) => {
@@ -278,6 +280,7 @@ const QuizCreatorModal = ({ open, initial, onClose, onSave, variant = 'quiz', us
     if (!isPoll && q.weight !== '' && q.weight != null && Number(q.weight) >= 0) out.weight = Number(q.weight)
     if (q.difficulty) out.difficulty = q.difficulty
     if (!isPoll && q.evidencia) out.evidencia = q.evidencia
+    if (!isPoll && q.componente) out.componente = q.componente   // rejilla CEINFES (banco de Matemáticas)
     // Rondas del banco: el texto de lectura viaja con su pregunta y la pista la
     // dice el tutor en la clase en vivo (snapshot de 0075).
     if (q.passage) out.passage = q.passage

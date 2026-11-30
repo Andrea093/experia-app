@@ -99,6 +99,10 @@ const CertPage              = React.lazy(() => import('./pages/CertPage.jsx'))
 const LivePlayPage          = React.lazy(() => import('./pages/LivePlay.jsx'))
 const LiveHostPage          = React.lazy(() => import('./pages/LiveHost.jsx'))
 const MyLiveClassesPage     = React.lazy(() => import('./pages/MyLiveClasses.jsx'))
+// Informes de la Clase en Vivo (nov 2026, 0090)
+const FamilyReportPage      = React.lazy(() => import('./pages/FamilyReport.jsx'))
+const SchoolRankingPage     = React.lazy(() => import('./pages/SchoolRanking.jsx'))
+const SchoolReportPage      = React.lazy(() => import('./pages/SchoolReport.jsx'))
 const AdminFeedbackPage     = React.lazy(() => import('./pages/AdminFeedback.jsx'))
 const GuidedClassView       = React.lazy(() => import('./components/GuidedClassView.jsx'))
 
@@ -292,6 +296,8 @@ const App = () => {
         case 'admin-schools':    return <SchoolsAdminPage />;
         case 'admin-analytics':  return <AdminAnalytics />;
         case 'admin-feedback':   return <AdminFeedbackPage />;
+        case 'school-report':    return <SchoolReportPage />;
+        case 'school-ranking':   return <SchoolRankingPage />;
         case 'instructor-items': return <ItemAnalysisPage />;
         case 'route-versions':   return <RouteVersionsPage />;
         case 'closing-record':   return <ClosingRecordPage />;
@@ -314,6 +320,8 @@ const App = () => {
         case 'instructor-stats': return <InstructorStatsPage />;
         case 'instructor-items': return <ItemAnalysisPage />;
         case 'instructor-route': return <InstructorRouteEditor />;
+        case 'school-report':    return <SchoolReportPage />;
+        case 'school-ranking':   return <SchoolRankingPage />;
         case 'route-versions':   return <RouteVersionsPage />;
         case 'closing-record':   return <ClosingRecordPage />;
         case 'clone-groups':     return <CloneGroupsPage />;
@@ -331,6 +339,8 @@ const App = () => {
       case 'grid':     return <StudentProductUpload />;
       case 'course-cert': return <CourseCertificatePage />;
       case 'live-history': return <MyLiveClassesPage />;
+      case 'family-report': return <FamilyReportPage />;
+      case 'school-ranking': return <SchoolRankingPage />;
       case 'closing-record': return <ClosingRecordPage />;
       // Piloto clon: solo llegan aquí las cuentas con ui_variant='clone',
       // porque son las únicas que ven el enlace en el sidebar.

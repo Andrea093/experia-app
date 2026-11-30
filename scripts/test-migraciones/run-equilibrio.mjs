@@ -28,7 +28,10 @@ await db.exec(`
   create table public.live_sessions (id uuid primary key default gen_random_uuid(), module_id uuid);`);
 const q = async (sql, p) => (await db.query(sql, p)).rows;
 const U = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
-const byId = Object.fromEntries(bank.questions.map(x => [x.id, x]));
+// 0084 se generó con el banco de Matemáticas ANTERIOR (mate-NN, reemplazado en
+// nov 2026 por mt-NNN): sus preguntas y rondas predeterminadas van congeladas.
+const banco0084 = JSON.parse(read(path.join(HERE, 'banco-matematicas-oct2026.json')));
+const byId = Object.fromEntries([...bank.questions, ...banco0084.questions].map(x => [x.id, x]));
 // Pregunta como quedó en la BD antes de 0084: sin evidencia.
 const vieja = (id) => ({ id, question: byId[id].question, options: byId[id].options, correct: byId[id].correct });
 const ronda = async (course, order, area, n, questions, type = 'challenge') => (await q(
@@ -63,7 +66,7 @@ esperar('NO TOCADO', conteo('NO TOCADO'), 1);
 esperar('BORRADOR PENDIENTE', conteo('BORRADOR'), 1);
 
 const d = await estado(desequilibrada);
-esperar('reemplazada = predeterminadas', d.questions.map(x => x.id).join(), bank.defaults.matematicas.r1.join());
+esperar('reemplazada = predeterminadas', d.questions.map(x => x.id).join(), banco0084.defaults.r1.join());
 esperar('reemplazada cumple en el frontend', checkRound('matematicas', d.questions).ok, true);
 esperar('reemplazada conserva sus ajustes', d.bankRound, 1);
 const e = await estado(equilibrada);

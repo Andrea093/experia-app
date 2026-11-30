@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Production:** https://experia-app.pages.dev  
 **Version:** v15 (July 2026) — multi-course + 4 immersive themes + **Modo Aula en Vivo** (quiz sincrónico tipo Kahoot) + **análisis de ítems** (dificultad/discriminación/distractores)
 **Oct 2026:** editor de ruta con selector de colegio (§16) + fórmulas e imágenes en el editor de preguntas (§5)
-**Nov 2026:** banco de 544 preguntas con evidencias de la Guía Saber 11 y regla de competencias por ronda (§14) + sala de entrada para estudiantes con varios cursos (Database → Course access) + ajustes del testeo de la Clase en Vivo: confirmar respuesta, reloj/campana, competencia·tema·dificultad, tip del profesor, opciones barajadas, historial por calendario, comentarios de profesores (§17)
+**Nov 2026:** banco de 670 preguntas (Matemáticas: 226 con rejilla CEINFES) con evidencias de la Guía Saber 11 y regla de competencias por ronda (§14) + sala de entrada para estudiantes con varios cursos (Database → Course access) + ajustes del testeo de la Clase en Vivo: confirmar respuesta, reloj/campana, competencia·tema·dificultad, tip del profesor, opciones barajadas, historial por calendario, comentarios de profesores (§17)
 
 ---
 
@@ -717,21 +717,49 @@ módulos son rondas de preguntas que la Clase en Vivo muestra **una a una**
   preguntas". La marca es `challenge_data.bank` (+ `bankRound` 1|2) y el helper
   `isQuestionRound`/`displayType` de `src/lib/questionBankMeta.js`.
   `passingScore: 0`: una ronda nunca frena la ruta.
-- **Banco** (`src/lib/questionBank.json`, ~670 KB, chunk lazy fuera del
-  precaché): 544 preguntas — Matemáticas 100, Lectura crítica 160, Biología 55,
-  Química 55, Física 55 y Ciencias Sociales 119 (295 llegaron en nov 2026, en
-  `scripts/data/banco-preguntas/ampliacion-2026/`, `ampliacion.py`; sin dificultad
-  fina: todas "Difícil", y Alto/Muy alto va en `topic`). Las rondas de Sociales las carga
+- **Banco** (`src/lib/questionBank.json`, ~800 KB, chunk lazy fuera del
+  precaché): 670 preguntas — Matemáticas 226, Lectura crítica 160, Biología 55,
+  Química 55, Física 55 y Ciencias Sociales 119 (245 de Lectura, Ciencias y
+  Sociales llegaron en nov 2026, en `scripts/data/banco-preguntas/ampliacion-2026/`,
+  `ampliacion.py`; sin dificultad fina: todas "Difícil", y Alto/Muy alto va en
+  `topic`). Las rondas de Sociales las carga
   `0078_rondas_sociales.sql` (recorre la familia completa del curso, copias de
   copias incluidas). GENERADO desde los Word por `scripts/banco-preguntas/build.py` — ver su
   README. No editar a mano.
-- **Matemáticas cambió de documento (oct 2026):** 50 preguntas tipo Saber
-  reemplazan las 20 anteriores. Ids **`mate-NN`** (no `mat-NN`: el análisis de
-  ítems agrupa por id y no debe mezclar preguntas distintas). Las preguntas con
-  opciones gráficas (12, 33, 42, 43) usan `optionImages`, que desde 0080 la
-  clase en vivo también pinta (estudiante y panel del profesor). `0080_rondas_matematicas_nuevo_banco.sql` cambia las
-  preguntas de los módulos 4 y 6 ya cargados por 0075 — solo donde todas
-  vienen del banco anterior; con preguntas propias del tutor no toca nada.
+- **Matemáticas = banco con rejilla CEINFES (nov 2026).** El documento
+  «Preguntas de dificultad media o alta — Matemáticas» (229 preguntas de los
+  simulacros GO/AR/H, Saber PRO 2026 y Pensar) reemplaza a TODO el banco anterior
+  (`mate-NN`: documento de 50 + cuadernillo + diagnóstica). El equipo académico
+  pidió **omitir la 144, la 202 y la 209** y correr la numeración: quedan 226,
+  ids **`mt-001`…`mt-226`** (la 145 del Word es `mt-144`). Lo arma
+  `scripts/banco-preguntas/matematicas.py` cruzando cada pregunta con su fila de
+  la **rejilla** `scripts/data/rejillas-ceinfes-2022.xlsx` (hoja Matemáticas; el
+  libro trae también Lectura, Sociales y Ciencias, aún sin usar).
+  - **Dificultad real** del documento (Media/Difícil). Primera ronda = media,
+    ronda final = difícil, ambas 4/4/2. Competencia = la de la rejilla; la
+    evidencia de la guía dentro de esa competencia la elige `evidencia_guia`
+    (criterio editorial, a revisar). Pista = la «Tarea» de la rejilla;
+    explicación = componente · tema · qué evalúa. `topic` = "Componente — Tema".
+  - Cada pregunta lleva `componente` (se copia al módulo con la evidencia, para
+    los informes) y `nebulosaId`. El texto completo de la rejilla (eje, estándar,
+    acción, afirmación, evidencia, tarea, complejidad) va a
+    **`src/lib/rejillaMatematicas.json`** (deduplicado, por id `mt-NNN`): es la base
+    para organizar el informe; **todavía no lo lee ninguna pantalla**.
+  - Imagen con texto antes y después → `imagePosition: 'between'` +
+    `questionAfter` (`bankToModuleQuestion` ya los copia). Varias figuras
+    intercaladas → markup `![Figura N](/preguntas/…)` dentro del enunciado
+    (`parseRich` acepta rutas del sitio desde nov 2026). 4 pares comparten un
+    texto ("Usa el texto compartido… pregunta 75"): van como texto de apoyo
+    `mtp-01..04`. Las imágenes de los bancos anteriores siguen en
+    `public/preguntas/matematicas/` porque las rondas ya guardadas las usan.
+  - `0089_rondas_matematicas_banco_rejilla.sql` cambia las preguntas de los
+    módulos 4 y 6 — solo donde todas vienen de un banco anterior (`mat-`/`mate-`);
+    con preguntas propias del tutor no toca nada. Probada con
+    `scripts/test-migraciones/run-rondas-matematicas-0089.mjs`. `run-equilibrio.mjs`
+    prueba 0084 con el banco anterior congelado (`banco-matematicas-oct2026.json`).
+  - Historia: oct 2026 `mate-NN` reemplazó a `mat-NN` (0080). Nunca reutilizar
+    un prefijo: el análisis de ítems agrupa por id. `isBankQuestionId`
+    (`QuizCreatorModal`) lista los prefijos del banco: agregar ahí uno nuevo.
   ⚠️ `build-rondas.mjs` ya **no reescribe** migraciones existentes (0075/0078
   están aplicadas): un cambio del banco después va en una migración nueva.
 - ⚠️ **REGLA QUE NO SE PUEDE ROMPER (nov 2026): cada ronda cumple la distribución
@@ -890,6 +918,60 @@ Salieron del testeo con docentes. Backend: `0088_calendario_historial_comentario
 - **Solo banco en las rondas** (`QuizCreatorModal`): con `bank`, el **profesor** no ve "Agregar pregunta" ni "Duplicar"; el admin sí. Cada pregunta de la ronda muestra su competencia.
 - **"Mis clases en vivo"** (page `live-history`, `MyLiveClasses.jsx`, menú del estudiante): RPC `live_my_history()` (por `auth.uid()`, solo sesiones `ended`, sin encuestas, incluye las que no alcanzó a responder) con la pregunta completa desde `course_modules`. **Vigencia según el calendario del colegio** (`institutions.calendar`, `live_review_until`): B → 31 de marzo y A → 30 de junio siguientes a la clase; sin calendario = sin límite. El calendario es obligatorio al crear un colegio y se cambia en Admin → Colegios → Ajustes. Solo tienen historial quienes entraron con su cuenta (clase guiada); los del PIN son anónimos.
 - **"Ayúdanos a mejorar"** (`FeedbackButton.jsx`, cabecera del instructor, lazy): tabla `platform_feedback`. El autor lo completa un trigger desde el perfil; insertan instructor/admin y solo el admin lee. Se revisan en **Admin → Comentarios** (`AdminFeedback.jsx`, page `admin-feedback`), con estado nuevo/revisado/resuelto y exportación a Excel.
+
+### 18. Informes de la Clase en Vivo, ranking semanal y familia (nov 2026)
+
+Backend: `0090_informes_clase_en_vivo.sql` + Edge Function `send-parent-reports`.
+Lógica pura y TEXTOS en `src/lib/liveReport.js`; bloques visuales en
+`src/components/ReportBlocks.jsx` (colores literales: se imprimen y van al correo).
+
+- **Datos:** `live_answers` guarda también `question_id` y `componente` (copiados al
+  responder, como la evidencia de 0086; 0090 rellenó los anteriores desde el módulo).
+  La competencia sigue saliendo de `evidencia` + `bank` con `saberGuide.js`.
+  "Acierto del curso" = aciertos / respuestas, en todos los informes (la misma vara).
+  Niveles (`nivel`): ≥70 % Fortaleza · 40–69 En progreso · <40 Por reforzar.
+- **Docente** (`ClosingReport` en `LiveHost.jsx`, se abre solo al terminar): indicadores,
+  aciertos por competencia y componente, recomendaciones generales y tabla por
+  estudiante (aciertos, nivel, salidas). Botón **📧 Enviar informe a padres**: arma un
+  correo por estudiante (`src/lib/parentEmail.js`) y la función lo envía al acudiente.
+  ⚠️ El cliente nunca elige destinatarios: la función valida que quien envía sea el
+  host (o admin), que la clase haya terminado, y toma el correo de `student_guardians`.
+- **Estudiante** (`LiveResults`): sus resultados vs. el promedio del curso (marca en
+  cada barra), por componente, y "Qué practicar".
+- **Familia** (`FamilyReport.jsx`, menú del estudiante "Informe para mi familia"): todas
+  sus clases (`live_my_history`), fortalezas, consejos de ACOMPAÑAMIENTO EMOCIONAL antes de
+  la prueba y mención de honor si quedó en el top 3 la semana pasada. Imprimible.
+  ⚠️ A la familia no se le dan consejos de contenido (pedido del equipo, nov 2026):
+  `consejosFamilia` elige un mensaje según el nivel general (confianza / celebrar avances /
+  apoyo) y, si un área le cuesta, cómo acompañarlo en ella; `TIPS_GENERALES_FAMILIA` =
+  bienestar, nervios, descanso, no comparar. `RECOMENDACIONES` ya no tiene textos `familia`.
+- **Colegio** (`SchoolReport.jsx`, docente y admin, "Informe del colegio"): RPC
+  `school_live_report` (rango de fechas): por materia, competencia, componente, mejores
+  estudiantes, mención de honor y clases incluidas; imprimible. Abajo, **correos de
+  acudientes**: plantilla Excel con los estudiantes, carga masiva (columnas "Correo
+  estudiante", "Correo acudiente", "Nombre acudiente") y corrección a mano.
+  `student_guardians` es tabla aparte (no columna de profiles) para que el estudiante no
+  pueda cambiar el correo de su acudiente.
+- **Ranking** (`SchoolRanking.jsx`, todos los roles): RPC `school_weekly_ranking` suma los
+  puntos (`live_participants.score`) de TODAS las materias por estudiante, semana lunes–
+  domingo hora de Colombia. Mención de honor = top 3 de la semana anterior.
+- **Solo cuentan los participantes con cuenta** (clase guiada): los del PIN son anónimos y
+  no tienen colegio. El colegio es `profiles.institution_id`. Permisos:
+  `can_see_institution` (admin, quien es del colegio o el docente asignado). ⚠️ La RLS de
+  `profiles` solo deja al docente leer estudiantes de SU colegio (`my_institution`): un
+  docente asignado a otro colegio por `instructor_institutions` ve el informe y el ranking
+  (RPC) pero no la lista de acudientes de ese colegio.
+- ⚠️ Los textos de recomendaciones y tips son una propuesta editorial **a revisar por el
+  equipo académico** (no salen de la guía del Icfes, §14).
+- **Salida de la clase** (Presence, `useClassPresence`/`watchClassPresence` en
+  `liveClient.js`): el estudiante está "en la clase" mientras tenga la vista abierta (guiada
+  o PIN). Si cierra la pestaña, se va a otra parte o pierde conexión, el profesor ve una
+  alerta (🚪, confirmada a los 5 s para no alertar por un corte breve) y, si cambia de
+  pestaña, otra (👀) — en cualquier fase, no solo con una pregunta abierta. El estudiante ve
+  un aviso al volver y el navegador pide confirmación al cerrar. Las salidas van a la
+  columna "Salió de la clase" del informe. Sin tabla: si el profesor recarga el panel, se
+  pierde el conteo.
+- **Imágenes que "sacaban de la plataforma" (nov 2026):** abrir una imagen en pestaña nueva es una navegación y el service worker respondía con la app (index.html). `navigateFallbackDenylist` (vite.config.js) excluye ahora toda ruta con extensión de archivo. No quitar esa regla.
 
 ## File Structure
 
@@ -1094,6 +1176,8 @@ VITE_SUPABASE_ANON_KEY=eyJ...
    - Aplicada `0086` (Clase en Vivo: respuestas por módulo y resultados por competencia, §8). Probada con `scripts/test-migraciones/run-live-resultados.mjs`.
    - Aplicada `0087` (Clase en Vivo: resultados al terminar una ronda, §8). Probada con `scripts/test-migraciones/run-live-resultados.mjs`.
    - Aplicada `0088` (calendario del colegio, historial «Mis clases en vivo», comentarios de profesores, §17). Probada con `scripts/test-migraciones/run-historial-comentarios.mjs`.
+   - Aplicada `0089` (nov 2026: Matemáticas pasa al banco de 226 preguntas con rejilla; cambia las rondas de los módulos 4 y 6, §14). Probada con `scripts/test-migraciones/run-rondas-matematicas-0089.mjs`.
+   - Aplicada `0090` (informes de la Clase en Vivo, ranking semanal y acudientes, §18). Falta **publicar la Edge Function `send-parent-reports`** (`supabase functions deploy send-parent-reports`; usa el mismo secret `RESEND_API_KEY`). Probada con `scripts/test-migraciones/run-informes.mjs` y `run-informe-logica.mjs`.
    - Aplicada `0082` (biblioteca de versiones de ruta: `courses.version_note`, `courses.is_template` + RLS de plantillas, §16). Probada con `scripts/test-migraciones/run-versiones-ruta.mjs`.
    - Aplicada `0081` (llena los módulos que aún dicen "Pendiente" —apertura 1, estructura Saber 2, pausa activa 5— copiando, dentro de cada familia de curso y por título, el módulo ya lleno de otra copia). Causa: 0064–0067 y 0069 solo llenaron UNA copia por colegio de cada asignatura; la **ruta base** (la que ve un colegio sin versión propia, p. ej. CEINFES) quedó con "Pendiente". Probada con `scripts/test-migraciones/run-pendientes-base.mjs`.
    - Aplicada `0080` (oct 2026: Matemáticas, las rondas de los módulos 4 y 6 pasan al banco nuevo de 50 preguntas, §14; además el snapshot en vivo lleva `optionImages`, §5). Probada con `scripts/test-migraciones/run-rondas-matematicas.mjs`.

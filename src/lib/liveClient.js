@@ -224,6 +224,105 @@ export const openFocusReporter = (sessionId) => {
   }
 }
 
+// --- Informes (nov 2026, 0090) ---
+// Respuestas calificadas de una sesión (live_answers es de lectura pública:
+// no trae datos personales, solo ids de participante). Para el informe del
+// docente y el comparativo del estudiante con su curso.
+export const fetchSessionAnswers = async (sessionId) => {
+  const { data, error } = await supabase.from('live_answers')
+    .select('participant_id, module_id, question_index, is_correct, evidencia, bank, componente')
+    .eq('session_id', sessionId).not('is_correct', 'is', null)
+  if (error) throw error
+  return data || []
+}
+export const fetchWeeklyRanking = async (institutionId, week = null) => {
+  const { data, error } = await supabase.rpc('school_weekly_ranking', { p_institution: institutionId, p_week: week })
+  if (error) throw error
+  return data || []
+}
+export const fetchSchoolReport = async (institutionId, from, to) => {
+  const { data, error } = await supabase.rpc('school_live_report', { p_institution: institutionId, p_from: from, p_to: to })
+  if (error) throw error
+  return data || { sessions: [], items: [], students: [] }
+}
+// Envía a cada acudiente el informe de su hijo (Edge Function
+// send-parent-reports). El servidor resuelve los correos: el cliente solo manda
+// el HTML por participante; nunca elige destinatarios.
+export const sendParentReports = async (sessionId, reports) => {
+  const { data, error } = await supabase.functions.invoke('send-parent-reports', { body: { session_id: sessionId, reports } })
+  if (error) throw error
+  return data
+}
+
+// --- Presencia en la clase (nov 2026) ---
+// La alerta de salida de pestaña de arriba solo cubre una pregunta abierta y
+// no se entera si el estudiante CIERRA la pestaña, se va a otra parte de la app
+// o pierde conexión. Con Presence de Realtime el estudiante está "en la clase"
+// mientras tenga la vista abierta (en cualquier fase), y el servidor lo saca
+// solo cuando su conexión se cierra: el profesor recibe la alerta aunque el
+// navegador del estudiante ya no pueda mandar nada. Sin tabla ni migración.
+const presenceTopic = (sessionId) => 'live-presence-' + sessionId
+const presenceChannel = (sessionId, key) => {
+  const name = presenceTopic(sessionId)
+  supabase.getChannels().filter(ch => ch.topic === 'realtime:' + name).forEach(ch => supabase.removeChannel(ch))
+  return supabase.channel(name, { config: { presence: { key } } })
+}
+// Estudiante: `who` = { pid, name }. `setAway(true)` al dejar la pestaña.
+export const joinClassPresence = (sessionId, who) => {
+  const ch = presenceChannel(sessionId, who.pid)
+  let state = { ...who, away: typeof document !== 'undefined' && document.visibilityState === 'hidden' }
+  let ready = false
+  const track = () => { if (ready) ch.track(state).catch(() => {}) }
+  ch.subscribe(status => { if (status === 'SUBSCRIBED') { ready = true; track() } })
+  return {
+    setAway: (away) => { if (state.away !== away) { state = { ...state, away }; track() } },
+    close: () => { ch.untrack().catch(() => {}); supabase.removeChannel(ch) },
+  }
+}
+// Profesor: cb({ [pid]: { pid, name, away } }) en cada cambio. No se registra.
+export const watchClassPresence = (sessionId, cb) => {
+  const ch = presenceChannel(sessionId, 'host')
+  const emit = () => {
+    const out = {}
+    Object.values(ch.presenceState()).forEach(metas => {
+      const m = metas[metas.length - 1]
+      if (m?.pid) out[m.pid] = { pid: m.pid, name: m.name, away: !!metas.every(x => x.away) }
+    })
+    cb(out)
+  }
+  ch.on('presence', { event: 'sync' }, emit).subscribe()
+  return ch
+}
+
+// Hook del estudiante: lo pone "en la clase" mientras la vista esté montada,
+// marca cuándo deja la pestaña y, al volver, devuelve cuántas veces salió para
+// mostrarle el aviso. También pide confirmación si intenta cerrar la pestaña.
+// `active`: false cuando la clase ya terminó (deja de vigilar).
+export const useClassPresence = (sessionId, who, active = true) => {
+  const [returns, setReturns] = React.useState(0)
+  const pid = who?.pid, name = who?.name
+  React.useEffect(() => {
+    if (!sessionId || !pid || !active) return
+    const r = joinClassPresence(sessionId, { pid, name })
+    let away = document.visibilityState === 'hidden'
+    const onVis = () => {
+      const hidden = document.visibilityState === 'hidden'
+      r.setAway(hidden)
+      if (away && !hidden) setReturns(n => n + 1)
+      away = hidden
+    }
+    const onUnload = (e) => { e.preventDefault(); e.returnValue = '' }
+    document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('beforeunload', onUnload)
+      r.close()
+    }
+  }, [sessionId, pid, name, active])
+  return { returns, dismiss: () => setReturns(0) }
+}
+
 // --- Hook: participantes de una sesión (ranking) ---
 // Fuente única para la vista guiada del estudiante: la barra de puntaje y la
 // vista de preguntas leen la misma lista (un solo canal realtime por sesión;

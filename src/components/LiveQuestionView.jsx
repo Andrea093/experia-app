@@ -341,13 +341,17 @@ const PollBars = ({ sessionId, moduleId, index, options, order, myAns }) => {
 // Aviso al empezar cada ronda (una vez por módulo): el avance lo marca el
 // profesor, así que no hay que apurarse ni quedarse esperando.
 // Aviso al volver de otra pestaña/app con la pregunta abierta (sin responder).
-const AwayNotice = ({ info, onClose }) => (
-  <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 14, marginBottom: 12,
-    background: '#FEF3C7', border: '1.5px solid #F59E0B', color: '#78350F', animation: 'fadeUp .25s ease both' }}>
-    <span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>👀</span>
+// Aviso al volver después de salir de la clase, en cualquier fase (antes solo
+// había uno durante una pregunta abierta). Lo alimenta useClassPresence y lo
+// pintan GuidedClassView y la página del PIN.
+export const ClassExitNotice = ({ count, onClose }) => !count ? null : (
+  <div role="alert" style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 5600,
+    width: 'min(560px, calc(100% - 24px))', display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 14,
+    background: '#FEF3C7', border: '1.5px solid #F59E0B', color: '#78350F', boxShadow: '0 10px 30px rgba(0,0,0,.18)', animation: 'fadeUp .25s ease both' }}>
+    <span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>🚪</span>
     <div style={{ flex: 1, fontSize: 13.5, lineHeight: 1.5 }}>
-      <b>Saliste de la clase {info.count > 1 ? `${info.count} veces` : ''} durante esta pregunta{info.ms >= 1000 ? ` (${Math.round(info.ms / 1000)} s)` : ''}.</b>{' '}
-      Tu profesor ve cuándo alguien sale de la pestaña. Quédate aquí hasta enviar tu respuesta.
+      <b>Saliste de la clase en vivo{count > 1 ? ` (${count} veces)` : ''}.</b>{' '}
+      Tu profesor recibió un aviso. Quédate en esta pantalla hasta que termine la clase.
     </div>
     <button type="button" onClick={onClose} aria-label="Cerrar aviso"
       style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 16, color: '#78350F', padding: 2 }}>✕</button>
@@ -543,13 +547,11 @@ export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = n
     reporter.current = r
     return () => { reporter.current = null; r.close() }
   }, [participant.session_id])
-  const [awayInfo, setAwayInfo] = React.useState(null)
   const focusKey = session?.phase === 'question' && session?.status !== 'ended' ? `${session.module_id}|${session.current_index}` : null
   const watching = !!focusKey && myAnswers[session?.current_index] === undefined
-  React.useEffect(() => { setAwayInfo(null) }, [focusKey])
   React.useEffect(() => {
     if (!watching) return
-    let awayAt = null, count = 0, total = 0
+    let awayAt = null
     const who = { pid: participant.id, name: [participant.nombre, participant.apellido].filter(Boolean).join(' ') || 'Estudiante', key: focusKey }
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
@@ -558,9 +560,8 @@ export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = n
         reporter.current?.send({ ...who, state: 'away' })
       } else if (awayAt) {
         const ms = Date.now() - awayAt
-        awayAt = null; count += 1; total += ms
+        awayAt = null
         reporter.current?.send({ ...who, state: 'back', ms })
-        setAwayInfo({ count, ms: total })
       }
     }
     document.addEventListener('visibilitychange', onVis)
@@ -768,7 +769,6 @@ export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = n
     <Center>{bar}<div style={card}>
       {showPace && <PaceNotice seconds={limit} onClose={() => { primeAudio(); setPaceSeen(s => new Set(s).add(session.module_id)) }} />}
       <Countdown startedAt={session.question_started_at} limit={limit} big />
-      {awayInfo && !answered && <AwayNotice info={awayInfo} onClose={() => setAwayInfo(null)} />}
       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>
         Pregunta {idx + 1} de {session.total_questions}
       </div>

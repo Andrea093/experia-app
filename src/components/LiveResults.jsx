@@ -1,6 +1,8 @@
 import React from 'react'
-import { fetchMyLiveResults } from '../lib/liveClient.js'
+import { fetchMyLiveResults, fetchSessionAnswers } from '../lib/liveClient.js'
 import { summarizeLiveResults } from '../lib/saberGuide.js'
+import { aggregate, comparar, recomendaciones } from '../lib/liveReport.js'
+import { BarRow, CompetenciaBars, RecoList } from './ReportBlocks.jsx'
 // =============================================
 // EXPERIA — Modo Aula en Vivo: lo que acertó el estudiante al terminar la clase,
 // en total y por competencia. Va en su propio chunk (lazy desde LiveQuestionView)
@@ -33,6 +35,14 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
   const [items, setItems] = React.useState(null)
   const [failed, setFailed] = React.useState(false)
   const [attempt, setAttempt] = React.useState(0)
+  // Respuestas de todo el curso (nov 2026): para compararse con el promedio y
+  // conocer el componente de cada pregunta. Si fallan, se muestra lo de antes.
+  const [classAns, setClassAns] = React.useState(null)
+  React.useEffect(() => {
+    let alive = true
+    fetchSessionAnswers(sessionId).then(a => { if (alive) setClassAns(a) }).catch(() => {})
+    return () => { alive = false }
+  }, [sessionId, attempt])
 
   React.useEffect(() => {
     let alive = true, timer = null
@@ -70,7 +80,16 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
 
   const scope = moduleId ? 'esta ronda' : 'esta clase'
   const title = moduleId ? '🎯 Tus resultados en esta ronda' : '🎯 Tus resultados'
-  const { total, answered, correct, groups, other } = summarizeLiveResults(moduleId ? data.filter(i => i.module_id === moduleId) : data)
+  const mios = moduleId ? data.filter(i => i.module_id === moduleId) : data
+  const { total, answered, correct, groups, other } = summarizeLiveResults(mios)
+  let cmp = null, practicar = []
+  if (classAns?.length) {
+    const delCurso = classAns.filter(a => !moduleId || a.module_id === moduleId)
+    const cpt = Object.fromEntries(delCurso.filter(a => a.componente).map(a => [`${a.module_id}|${a.question_index}`, a.componente]))
+    const mine = aggregate(mios.map(i => ({ ...i, componente: cpt[`${i.module_id}|${i.question_index}`] || null })))
+    cmp = comparar(mine, aggregate(delCurso))
+    practicar = recomendaciones(mine, 'estudiante', 2)
+  }
   if (!total) return (
     <div style={{ ...card, textAlign: 'center' }}>
       <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--dark)', marginBottom: 6 }}>{title}</div>
@@ -90,7 +109,26 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
           {total - answered === 1 ? 'Una pregunta quedó sin responder.' : `${total - answered} preguntas quedaron sin responder.`}
         </p>
       )}
-      {groups.length > 0 && (
+      {cmp && cmp.cursoTotal != null && (
+        <p style={{ fontSize: 13.5, color: 'var(--dark)', margin: '8px 0 0' }}>
+          Tú: <b>{cmp.yo}%</b> · Promedio del curso: <b>{cmp.cursoTotal}%</b> {cmp.yo >= cmp.cursoTotal ? '🎉' : ''}
+        </p>
+      )}
+      {cmp && cmp.competencias.length > 0 && (
+        <div style={{ marginTop: 18, padding: '12px', borderRadius: 12, background: '#fff' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Tú vs. tu curso, por competencia</div>
+          <CompetenciaBars groups={cmp.competencias} cursoLabel="Promedio del curso" />
+          {cmp.componentes.length > 0 && <>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 10px' }}>Por componente</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {cmp.componentes.map(r => <BarRow key={r.label} label={r.label} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} curso={r.curso} cursoLabel="Promedio del curso" />)}
+            </div>
+          </>}
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#EC671A', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Qué practicar</div>
+          <RecoList items={practicar} empty="¡Excelente! Superaste el 70 % en todo lo evaluado." />
+        </div>
+      )}
+      {!cmp && groups.length > 0 && (
         <div style={{ marginTop: 18 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Por competencia</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
