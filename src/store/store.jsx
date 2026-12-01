@@ -584,6 +584,10 @@ const doLogout = () => {
     unlockedPresenceModules: [], roomChosen: false, roomLobbyOpen: false,
   });
   try { sessionStorage.removeItem(ROOM_CHOSEN_KEY); } catch (_) {}
+  // Clase en vivo que este profesor tenía abierta en la pestaña (LiveHost
+  // HOST_KEY): si quedaba, la siguiente cuenta que entrara aquí retomaba una
+  // clase ajena y todos sus controles respondían "No autorizado".
+  try { sessionStorage.removeItem('experia:live-host'); } catch (_) {}
   // Limpia el hash sin crear entrada de historial (evita deep links huérfanos)
   history.replaceState(null, '', window.location.pathname + window.location.search);
   clearIdleActivity();

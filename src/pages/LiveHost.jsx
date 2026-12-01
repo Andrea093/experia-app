@@ -1173,8 +1173,11 @@ const LiveHost = () => {
           Promise.all([
             fetchSession(saved.session),
             supabase.from('course_modules').select('*').eq('course_id', saved.courseId).order('"order"'),
-          ]).then(([s, { data }]) => {
-            if (s && s.status !== 'ended') { setSession(s); setModuleList(enabledOnly(data)) }
+            supabase.auth.getSession(),
+          ]).then(([s, { data }, { data: auth }]) => {
+            // Solo se retoma una clase de ESTA cuenta (cualquiera puede leer
+            // live_sessions; controlarla, solo su host).
+            if (s && s.status !== 'ended' && s.host_id === auth?.session?.user?.id) { setSession(s); setModuleList(enabledOnly(data)) }
             else { try { sessionStorage.removeItem(HOST_KEY) } catch (_) {} }
             setChecked(true)
           })
