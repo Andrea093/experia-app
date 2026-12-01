@@ -1,5 +1,5 @@
 import React from 'react'
-import { useStore, selectActiveCourseTheme } from '../store/store.jsx'
+import { useStore, selectActiveCourseTheme, nav } from '../store/store.jsx'
 import { LiveQuestionView, LiveScoreBar, ClassExitNotice } from './LiveQuestionView.jsx'
 import { useLiveParticipants, useClassPresence } from '../lib/liveClient.js'
 import { useMobile } from './ui.jsx'
@@ -90,6 +90,10 @@ const GuidedClassViewInner = ({ guided }) => {
     !!session && session.status !== 'ended')
 
   if (!session || !participant) return null
+  // Al terminar la clase, "Volver a mi ruta" lleva SIEMPRE al inicio (el mapa
+  // del curso). Sin el nav, el estudiante caía en la página donde estaba antes
+  // de entrar a la clase (perfil, una lección…).
+  const goHome = () => { guided.leave(); nav('map') }
   const isRound = currentMod?.type === 'challenge' && (currentMod.ctype === 'quiz' || currentMod.ctype === 'poll')
   const stepIdx = orderedMods.findIndex(m => m.id === session.module_id)
   const progress = isRound && session.total_questions && session.phase !== 'lobby'
@@ -104,7 +108,7 @@ const GuidedClassViewInner = ({ guided }) => {
   return (
     <SequenceCtx.Provider value={sequence}>
       {session.status !== 'ended' && <ClassExitNotice count={presence.returns} onClose={presence.dismiss} />}
-      {renderStep(session, participant, currentMod, avatar, tutor, parts, guided.leave)}
+      {renderStep(session, participant, currentMod, avatar, tutor, parts, goHome)}
     </SequenceCtx.Provider>
   )
 }

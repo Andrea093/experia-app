@@ -448,6 +448,33 @@ const Launcher = ({ onStarted }) => {
   const allowedIds = new Set(userCourses.filter(uc => uc.user_id === user?.id && uc.is_active).map(uc => uc.course_id))
   const myCourses = courses.filter(c => c.is_active && (allowedIds.size === 0 || allowedIds.has(c.id)))
 
+  // Colegio de ESTA clase (dic 2026). Un profesor puede dar el curso en varios
+  // colegios (instructor_institutions), uno a la vez. La clase se crea sobre la
+  // versión del curso de ese colegio, que es la que ven sus estudiantes: el
+  // código solo los deja entrar a una clase de su misma versión (0091). Antes se
+  // usaba siempre el colegio del perfil y los demás colegios no podían entrar.
+  const institutions = useStore(s => s.institutions) || []
+  const instructorInstitutions = useStore(s => s.instructorInstitutions) || []
+  const isAdmin = user?.role === 'admin'
+  const mySchools = React.useMemo(() => {
+    if (isAdmin) return institutions.filter(i => i.is_active !== false)
+    const assigned = instructorInstitutions.filter(ii => ii.instructor_id === user?.id)
+      .map(ii => institutions.find(i => i.id === ii.institution_id)).filter(Boolean)
+    if (assigned.length) return assigned
+    const own = institutions.find(i => i.id === user?.institution_id)
+    return own ? [own] : []
+  }, [isAdmin, institutions, instructorInstitutions, user?.id, user?.institution_id])
+  // Con varios colegios se elige CADA vez (no se recuerda el último): con el
+  // colegio equivocado sus estudiantes no podrían entrar. Con uno solo, va ese.
+  const [schoolId, setSchoolId] = React.useState('')
+  React.useEffect(() => {
+    if (mySchools.length === 1 && !schoolId) setSchoolId(mySchools[0].id)
+  }, [mySchools]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickSchool = (id) => setSchoolId(id)
+  // Sin colegio solo puede iniciar el admin (ruta base) o quien no tiene ninguno.
+  const needsSchool = !isAdmin && mySchools.length > 1 && !schoolId
+  const schoolName = mySchools.find(s => s.id === schoolId)?.name || null
+
   const [courseId, setCourseId]         = React.useState('') // lo que el profe elige en el <select>
   const [effectiveId, setEffectiveId]   = React.useState('') // fork del colegio si existe (ver abajo)
   const [moduleList, setModuleList]     = React.useState([])
@@ -506,10 +533,10 @@ const Launcher = ({ onStarted }) => {
   // — por eso se resuelve al fork del colegio ANTES de leer la ruta, con la
   // misma función que ya usan los estudiantes para ver contenido (resolveCourseForStudent).
   React.useEffect(() => {
-    if (!courseId) { setModuleList([]); setEffectiveId(''); return }
+    if (!courseId || needsSchool) { setModuleList([]); setEffectiveId(''); return }
     let alive = true
     setLoading(true); setErr('')
-    resolveCourseForStudent(courseId, user?.institution_id).then(id => {
+    resolveCourseForStudent(courseId, schoolId || null).then(id => {
       if (!alive) return
       setEffectiveId(id)
       return supabase.from('course_modules').select('*').eq('course_id', id).order('"order"')
@@ -521,10 +548,10 @@ const Launcher = ({ onStarted }) => {
       setLoading(false)
     })
     return () => { alive = false }
-  }, [courseId, user?.institution_id])
+  }, [courseId, schoolId, needsSchool])
 
   const start = async () => {
-    if (!courseId || !moduleList.length) return
+    if (!courseId || !moduleList.length || needsSchool) return
     primeAudio() // desbloquea el audio dentro del gesto de clic
     setBusy(true); setErr('')
     try {
@@ -542,7 +569,9 @@ const Launcher = ({ onStarted }) => {
       // effectiveId (el fork), no courseId crudo — es el mismo id que usa el
       // estudiante para ver su ruta (ver useGuidedSession en app.jsx), así la
       // sesión, la ruta que lee este panel y lo que el estudiante ve coinciden.
-      const session = await createLiveSession({ courseId: effectiveId, title: courseName })
+      // El colegio va en el título para reconocerla en "clases abiertas".
+      const title = [courseName, schoolName].filter(Boolean).join(' · ') || null
+      const session = await createLiveSession({ courseId: effectiveId, title })
       const started = await liveGotoModule({ session: session.id, moduleId: moduleList[0].id })
       try { sessionStorage.setItem(HOST_KEY, JSON.stringify({ session: started.id, courseId: effectiveId })) } catch (_) {}
       onStarted(started, effectiveId, moduleList)
@@ -578,6 +607,19 @@ const Launcher = ({ onStarted }) => {
             ))}
           </div>
         </div>
+      )}
+
+      {(mySchools.length > 1 || isAdmin) && (
+        <>
+          <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: .8, display: 'block', marginBottom: 6 }}>🏫 Colegio de esta clase</label>
+          <select value={schoolId} onChange={e => pickSchool(e.target.value)} style={{ ...inp, marginBottom: 6 }}>
+            <option value="">{isAdmin ? '— Ruta base (sin colegio) —' : '— Elige el colegio —'}</option>
+            {mySchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <p style={{ fontSize: 12, color: 'var(--subtle)', margin: '0 0 18px' }}>
+            Solo los estudiantes de este colegio podrán entrar con el código, y verán la ruta de su colegio.
+          </p>
+        </>
       )}
 
       <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: .8, display: 'block', marginBottom: 6 }}>Curso</label>
