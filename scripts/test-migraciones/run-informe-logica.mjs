@@ -25,7 +25,8 @@ const parts = [{ id: 'ana', nombre: 'Ana', score: 1800 }, { id: 'beto', nombre: 
 const rep = L.sessionReport(answers, parts)
 esperar('preguntas de la sesión', rep.total, 3)
 esperar('participaron', [rep.respondieron, rep.participantes], [2, 3])
-esperar('Ana 2/3 = 67 % en progreso', ['ana'].map(id => { const s = rep.students.find(x => x.id === id); return [s.correct, s.total, s.pct, s.nivel.id] })[0], [2, 3, 67, 'progreso'])
+esperar('Ana 2/3 = 67 %, solo 3 ítems → en calibración', ['ana'].map(id => { const s = rep.students.find(x => x.id === id); return [s.correct, s.total, s.pct, s.nivel.id] })[0], [2, 3, 67, 'calibracion'])
+esperar('distribución de niveles del curso', rep.niveles.map(n => [n.id, n.count]), [['alto-alto', 0], ['alto-medio', 0], ['alto-bajo', 0], ['calibracion', 2]])
 esperar('Cami sin responder', rep.students.find(x => x.id === 'cami').answered, 0)
 esperar('acierto del curso (2 de 5 respuestas)', rep.promedio, 40)
 esperar('sin responder todo (Beto 2/3, Cami 0/3)', rep.sinResponder, 2)
@@ -52,6 +53,15 @@ const html = parentEmailHtml({ studentName: 'Ana <script>', sessionTitle: 'Mate'
 esperar('correo escapa el nombre', html.includes('<script>'), false)
 esperar('correo trae el acompañamiento para la familia', html.includes('Cómo acompañar'), true)
 esperar('correo trae el comparativo', html.includes('curso 50%'), true)
+
+// Niveles de desempeño (documento CEINFES): cortes 40 / 70 y mínimo 6 ítems.
+esperar('niveles: cortes', [0, 40, 41, 70, 71, 100].map(p => L.nivel(p, 10).id),
+  ['alto-bajo', 'alto-bajo', 'alto-medio', 'alto-medio', 'alto-alto', 'alto-alto'])
+esperar('niveles: 5 ítems → en calibración, 6 → nivel', [L.nivel(100, 5).id, L.nivel(100, 6).id], ['calibracion', 'alto-alto'])
+esperar('niveles: sin n no aplica la salvaguarda (promedio de curso)', L.nivel(55).id, 'alto-medio')
+esperar('niveles: cada uno con descriptor', L.NIVELES.every(n => n.descripcion && n.rango), true)
+esperar('fortaleza = más de 70 %', L.fortalezas(L.aggregate([...Array(10)].map((_, i) => r('x', i, i < 7, '1.1')))).length, 0)
+esperar('correo trae el nivel y su descriptor', html.includes('Nivel de desempeño') && html.includes('En calibración') && html.includes('Domina parcialmente'), true)
 
 const counts = L.aggregateCounts([{ bank: 'matematicas', evidencia: '1.1', componente: 'Geometría', total: 10, correct: 7 }, { bank: 'lectura', evidencia: '1.1', total: 4, correct: 1 }])
 esperar('informe del colegio: por materia', Object.keys(counts.materias), ['matematicas', 'lectura'])

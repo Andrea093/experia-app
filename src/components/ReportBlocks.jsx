@@ -1,4 +1,5 @@
 import React from 'react'
+import { NIVELES, EN_CALIBRACION } from '../lib/liveReport.js'
 // =============================================
 // EXPERIA — Bloques visuales de los informes de la Clase en Vivo (nov 2026):
 // indicadores, barras con nivel y marca del curso, recomendaciones. Colores
@@ -10,7 +11,7 @@ const INK = '#1A1A2E', MUTED = '#6B7280', LINE = '#E5E7EB'
 
 export const NivelChip = ({ nivel }) => !nivel ? null : (
   <span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 20, fontSize: 11.5, fontWeight: 800,
-    background: nivel.bg, color: nivel.color, whiteSpace: 'nowrap' }}>{nivel.label}</span>
+    background: nivel.bg, color: nivel.color, whiteSpace: 'nowrap' }} title={nivel.descripcion}>{nivel.label}</span>
 )
 
 export const Kpi = ({ icon, value, label, hint, color = INK }) => (
@@ -62,7 +63,7 @@ export const CompetenciaBars = ({ groups, cursoLabel }) => (
   </div>
 )
 
-export const RecoList = ({ items, empty = '¡Muy bien! Ninguna competencia quedó por debajo del 70 %.' }) => (
+export const RecoList = ({ items, empty = '¡Muy bien! Todas las competencias están en Alto-Alto (más del 70 %).' }) => (
   !items.length ? <p style={{ fontSize: 13.5, color: '#15803D', fontWeight: 700, margin: 0 }}>🌟 {empty}</p> : (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {items.map((it, i) => (
@@ -78,3 +79,41 @@ export const RecoList = ({ items, empty = '¡Muy bien! Ninguna competencia qued�
     </div>
   )
 )
+
+// Nivel de desempeño de UNA persona, con su descriptor (estudiante y familia).
+export const NivelDestacado = ({ nivel, pct = null, quien = 'Tu nivel de desempeño' }) => !nivel ? null : (
+  <div style={{ padding: '12px 14px', borderRadius: 14, background: nivel.bg, border: `1.5px solid ${nivel.color}`, breakInside: 'avoid' }}>
+    <div style={{ fontSize: 12, fontWeight: 800, color: nivel.color, textTransform: 'uppercase', letterSpacing: 1 }}>{quien}</div>
+    <div style={{ fontSize: 22, fontWeight: 900, color: nivel.color, lineHeight: 1.25, marginTop: 2 }}>
+      {nivel.label}{pct != null && <span style={{ fontSize: 14, fontWeight: 700 }}> · {pct}% de acierto</span>}
+    </div>
+    <div style={{ fontSize: 13.5, color: INK, lineHeight: 1.5, marginTop: 4 }}>{nivel.descripcion}</div>
+  </div>
+)
+
+// Los 3 niveles con su rango y descriptor; resalta `actual` (id) y, si se pasa
+// `conteo` (de liveReport.distribucionNiveles), dice cuántos estudiantes hay en cada uno.
+export const NivelesGuia = ({ actual = null, conteo = null }) => {
+  const filas = [...NIVELES].reverse()
+  if (actual === EN_CALIBRACION.id || conteo?.some(c => c.id === EN_CALIBRACION.id && c.count)) filas.push(EN_CALIBRACION)
+  const cuenta = (id) => conteo?.find(c => c.id === id)?.count ?? null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {filas.map(n => {
+        const on = actual === n.id
+        const c = cuenta(n.id)
+        return (
+          <div key={n.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 10px', borderRadius: 10, breakInside: 'avoid',
+            background: on ? n.bg : '#fff', border: `${on ? 2 : 1}px solid ${on ? n.color : LINE}` }}>
+            <span style={{ minWidth: 104, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <b style={{ fontSize: 13.5, color: n.color }}>{n.label}{on ? ' ◀' : ''}</b>
+              <span style={{ fontSize: 11.5, color: MUTED }}>{n.rango}</span>
+            </span>
+            <span style={{ flex: 1, fontSize: 13, color: '#374151', lineHeight: 1.45 }}>{n.descripcion}</span>
+            {c != null && <span style={{ fontSize: 13, fontWeight: 900, color: n.color, whiteSpace: 'nowrap' }}>{c} {c === 1 ? 'estudiante' : 'estudiantes'}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

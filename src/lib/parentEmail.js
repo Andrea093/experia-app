@@ -4,12 +4,12 @@
 // navegador del docente y lo envía la Edge Function send-parent-reports, que
 // pone el destinatario (el acudiente registrado) y el asunto.
 // =============================================
-import { comparar, consejosFamilia, fortalezas, nivel, TIPS_GENERALES_FAMILIA } from './liveReport.js'
+import { comparar, consejosFamilia, fortalezas, nivel, NIVELES, TIPS_GENERALES_FAMILIA } from './liveReport.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 const barra = (label, p, curso) => {
-  const n = nivel(p)
+  const n = nivel(p)   // solo da el color de la barra
   return `<tr><td style="padding:6px 0;font-size:14px;color:#1A1A2E">${esc(label)}</td>
     <td style="padding:6px 0;width:52%">
       <div style="background:#EEF0F4;border-radius:6px;height:10px;width:100%"><div style="background:${n?.color || '#7B3FA0'};height:10px;border-radius:6px;width:${p || 0}%"></div></div>
@@ -20,6 +20,7 @@ const barra = (label, p, curso) => {
 // mine / curso: agregados de liveReport.aggregate.
 export const parentEmailHtml = ({ studentName, sessionTitle, fecha, mine, curso, puesto = null, total = null }) => {
   const cmp = comparar(mine, curso)
+  const nv = nivel(cmp.yo, mine.all.total)
   const recos = consejosFamilia(mine, 2)
   const buenas = fortalezas(mine).slice(0, 2)
   const nombre = esc((studentName || '').split(' ')[0] || 'su hijo(a)')
@@ -47,6 +48,13 @@ export const parentEmailHtml = ({ studentName, sessionTitle, fecha, mine, curso,
         <div style="font-size:28px;font-weight:900;color:#1A1A2E">${cmp.cursoTotal ?? 0}%</div>
         ${puesto ? `<div style="font-size:12px;color:#6B7280">Puesto ${puesto}${total ? ` de ${total}` : ''}</div>` : ''}
       </td></tr></table>
+    ${nv ? `<div style="background:${nv.bg};border:1.5px solid ${nv.color};border-radius:10px;padding:12px 14px;margin:12px 0 4px">
+      <div style="font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:${nv.color}">Nivel de desempeño</div>
+      <div style="font-size:20px;font-weight:900;color:${nv.color};margin-top:2px">${esc(nv.label)}</div>
+      <div style="font-size:14px;line-height:1.5;margin-top:4px">${esc(nv.descripcion)}</div>
+    </div>
+    <table role="presentation" style="width:100%;border-collapse:collapse;font-size:12.5px;color:#374151;margin-bottom:4px">${[...NIVELES].reverse().map(x =>
+      `<tr><td style="padding:4px 8px 4px 0;white-space:nowrap;vertical-align:top"><b style="color:${x.color}">${esc(x.label)}</b><br><span style="color:#6B7280">${esc(x.rango)}</span></td><td style="padding:4px 0;vertical-align:top">${esc(x.descripcion)}</td></tr>`).join('')}</table>` : ''}
     ${filas ? `<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#7B3FA0;margin:18px 0 6px">Por competencia</div>
     <table role="presentation" style="width:100%;border-collapse:collapse">${filas}</table>` : ''}
     ${buenas.length ? `<p style="font-size:14px;line-height:1.6;margin:16px 0 0">🌟 <b>Lo que mejor le fue:</b> ${buenas.map(b => esc(b.short)).join(' y ')}.</p>` : ''}
