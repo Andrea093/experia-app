@@ -211,7 +211,9 @@ export const LivePresentation = ({
   const fire = async (fn) => {
     if (pending || busy) return
     setPending(true)
-    try { await fn() } finally { setPending(false) }
+    try { await fn() }
+    catch (e) { alert('Error: ' + (e?.message || e)) } // sin esto el fallo era silencioso
+    finally { setPending(false) }
   }
   const finish = () => {
     if (window.confirm('¿Finalizar TODA la clase en vivo?\n\nTermina la sesión completa, no solo esta ronda. Los estudiantes verán el podio final y volverán a su ruta.')) fire(actions.finish)
