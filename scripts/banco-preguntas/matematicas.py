@@ -20,6 +20,9 @@ guía 2022». Reemplaza a TODO el banco anterior de Matemáticas (mate-01..100).
   Explicación = componente, tema y lo que evalúa (evidencia de la rejilla).
 - Todo el texto de la rejilla (eje, estándar, acción, afirmación, evidencia,
   tarea…) va a src/lib/rejillaMatematicas.json para los informes.
+- Dic 2026: el equipo actualizó el Word («opciones en texto»): las opciones que
+  eran imagen (28 preguntas) ahora son texto o fórmula, y ya no hay π en imagen.
+  Mismos números e ids. media_alta.py reutiliza este parser.
 """
 import json, os, re
 from collections import Counter
@@ -38,10 +41,6 @@ ZWSP, NBSP = chr(0x200b), chr(0xa0)   # espacio de ancho cero y espacio duro del
 IMG = re.compile(r'\[IMG:/?(?:word/)?media/([^\]]+?)\]')
 OPT = re.compile(r'^([A-D])\.\s*(.*)$')
 TEXT_SUB = re.compile(r'^[A-Za-zÁÉÍÓÚáéíóúñ,]{2,}$')
-
-# Imágenes diminutas que en el Word son la letra π dentro del texto.
-PI_IMGS = {'rId737.png', 'rId1097.png', 'rId1100.png', 'rId1103.png', 'rId1106.png'}
-
 
 # ── OMML linealizado (dump.py) → LaTeX para KaTeX ────────────────────────────
 def _balanced(s, i):
@@ -89,6 +88,8 @@ def _tex(s):
         t = t.replace(a, b)
     # Unidades en redonda, no en cursiva como si fueran variables.
     t = re.sub(r'(?<=[\d)]) (cm|km|kg|m)\b', r'\\text{ \1}', t)
+    # «°» que el Word ya traía en superíndice: ^(∘) → ^{^\circ} → ^{\circ}.
+    t = t.replace(r'^{^\circ }', r'^{\circ}')
     # 1.000 o 0,5 dentro de una fórmula: sin el {} KaTeX separa la coma.
     return re.sub(r'(\d),(\d)', r'\1{,}\2', t)
 
@@ -105,6 +106,16 @@ def clean(t):
     t = re.sub(r'⟦([^⟧]*)⟧', _math, t.replace(ZWSP, '').replace(NBSP, ' '))
     # "(4 cm)⟦^(2)·…⟧": el Word dejó la base del exponente fuera de la fórmula.
     t = re.sub(r'\(([^()]{1,12})\)\s*\\\( \^', lambda m: r'\( (%s)^' % m.group(1).replace(' cm', r'\text{ cm}'), t)
+    t = re.sub(r'([a-záéíóúñ])π', r'\1 π', t)
+    # Llamada de nota al pie «^(2.)» (Lectura) → superíndice.
+    t = re.sub(r'\^\((\d{1,2})\.?\)', lambda m: m.group(1).translate(str.maketrans('0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹')), t)
+    # Texto que el Word dejó en superíndice: «^(, porque la pendiente es positiva.)».
+    t = re.sub(r'\^\(([,.;:]\s*[^()]*)\)', r'\1', t)
+    # Subíndices químicos: O_(2(g)) → O₂(g); KCl_((s)) → KCl(s); H_(2) → H₂.
+    t = re.sub(r'_\((\d*)(\((?:s|l|g|ac|aq)\))?\)',
+               lambda m: m.group(1).translate(str.maketrans('0123456789', '₀₁₂₃₄₅₆₇₈₉')) + (m.group(2) or ''), t)
+    # V_(cono): subíndice de texto escrito fuera de una fórmula → KaTeX.
+    t = re.sub(r'\b([A-Za-z])_\(([A-Za-záéíóúñ]{2,})\)', r'\\( \1_{\\text{\2}} \\)', t)
     t = re.sub(r'[ \t]+', ' ', t)
     t = re.sub(r'(?<!\\)\s+([.,;:?])(?!\d)', r'\1', t)
     return t.strip()
@@ -121,6 +132,10 @@ FIX_TEXT = [
     ('⟦σ=sqrt((∑_(i)^(N)((X_(i)−X)^(2)))/(N))⟧', DESV(r'\sigma')),
     ('f(t) = 6e^(-0,4t)', r'\( f(t) = 6e^{-0{,}4t} \)'),
     ('de la nuevalínea de productos', 'de la nueva línea de productos'),
+    # Pregunta 145: la π de «67,5 π cm³» es una imagen pegada al texto.
+    ('67,5 [IMG:media/rId557.png]  cm³', '67,5 π cm³'),
+    # Pregunta 166: la coma quedó dentro del superíndice.
+    ('2^(3,)', '2³,'),
     ('se debe resolver A_(b) = 3V / h,', r'se debe resolver \( A_b = \dfrac{3V}{h} \),'),
     # Pregunta 191: la tabla de aportes no se descargó; el Word trae solo su enlace.
     ('cada uno realiza la siguiente inversión: (imagen: https://enlazaa-question-bank.s3.us-east-2.amazonaws.com/SIMG11/MAT/H11/2019/S2/G11/SIMG11_MAT_H11_2019_S2_G11_P57627_EN.PNG) ',
@@ -170,7 +185,7 @@ def _tablas(lines):
 
 
 def _segmentos(lines):
-    """Líneas → [('texto', str) | ('img', nombre)] en orden. π en imagen → texto."""
+    """Líneas → [('texto', str) | ('img', nombre)] en orden."""
     segs = []
     for kind, v in _tablas(lines):
         if kind == 'tabla':
@@ -181,13 +196,10 @@ def _segmentos(lines):
         for m in IMG.finditer(v):
             buf += v[pos:m.start()]
             pos = m.end()
-            if m.group(1) in PI_IMGS:
-                buf = buf.rstrip() + ' π '
-            else:
-                if buf.strip():
-                    segs.append(('texto', buf))
-                buf = ''
-                segs.append(('img', m.group(1)))
+            if buf.strip():
+                segs.append(('texto', buf))
+            buf = ''
+            segs.append(('img', m.group(1)))
         buf += v[pos:]
         if buf.strip():
             segs.append(('texto', buf))
@@ -195,33 +207,49 @@ def _segmentos(lines):
 
 
 def _opcion(lines):
-    """Líneas de una opción → (texto, [imágenes]). Una tabla va en una línea."""
+    """Líneas de una opción → (texto, [imágenes]). Una tabla o varias líneas
+    (p. ej. «Triángulo 0,3 / Cuadrado 0,7») van en una sola, separadas por «; »."""
     first = OPT.match(lines[0].strip())
     lines = [first.group(2)] + lines[1:]
     parts = []
     for kind, v in _tablas(lines):
         if kind == 'tabla':
+            # Filas vacías (Ciencias: «¿qué tabla permite registrar…?» trae solo encabezados).
+            v = [r for r in v if any(re.sub(r'[|\s]', '', c) for c in r)]
+        if kind == 'tabla' and len(v) == 1:
+            # Una sola fila: sin encabezado (Lectura: «planteamiento | idea clave») o
+            # solo encabezados (Ciencias).
+            parts.append(' / '.join(clean(c) for c in v[0] if re.sub(r'[|\s]', '', c)))
+        elif kind == 'tabla' and len({len(r) for r in v}) > 1:
+            # Encabezado de dos niveles (filas de distinto largo): fila por fila.
+            parts.append(' / '.join(' | '.join(clean(c.strip('| ')) for c in r if re.sub(r'[|\s]', '', c)) for r in v))
+        elif kind == 'tabla':
             head, vals = v[0], v[1:]
-            parts += ['; '.join(f'{clean(h)}: {clean(x)}' for h, x in zip(head, r)) for r in vals]
+            parts.append(' · '.join('; '.join(f'{clean(h)}: {clean(x)}' for h, x in zip(head, r)) for r in vals))
         else:
             parts.append(v)
-    raw = ' '.join(parts)
-    imgs = [m for m in IMG.findall(raw) if m not in PI_IMGS]
-    for pi in PI_IMGS:
-        raw = raw.replace(f'[IMG:media/{pi}]', ' π ')
-    txt = clean(IMG.sub('', raw))
+    imgs = [m for p in parts for m in IMG.findall(p)]
+    txt = '; '.join(t for t in (clean(IMG.sub('', p)) for p in parts) if t and not re.fullmatch(r'[.,;:\s]*', t))
     if re.fullmatch(r'[.,;:\s]*', txt):
         txt = ''
     return txt, imgs
 
 
-def _parse(lines):
+def _instruccion(l):
+    # Un Word trae el salto de línea escrito como «\n» literal (Química).
+    t = l.replace(ZWSP, '').replace('\\n', ' ').strip()
+    return 'RESPONDE' in t and t == t.upper() and len(t) < 90
+
+
+def _parse(lines, fixes=None):
+    fixes = FIX_TEXT if fixes is None else fixes
     lines = [l.replace(NBSP, ' ') for l in lines]
-    for a, b in FIX_TEXT:
+    for a, b in fixes:
         lines = [l.replace(a, b) for l in lines]
     lines = [x for l in lines for x in l.split(NL)]  # una corrección puede traer varias líneas
-    lines = [l for l in lines if not l.startswith('Texto compartido (grupo')
-             and not re.match(r'^DE ACUERDO CON LA SIGUIENTE INFORMACI[ÓO]N RESPONDE', l.strip())]
+    # Fuera los rótulos «Texto compartido (grupo N)» y las instrucciones en
+    # mayúsculas («DE ACUERDO CON EL SIGUIENTE TEXTO RESPONDE LAS PREGUNTAS»).
+    lines = [l for l in lines if not l.startswith('Texto compartido (grupo') and not _instruccion(l)]
     idx = [i for i, l in enumerate(lines) if OPT.match(l.strip())]
     letras = [OPT.match(lines[i].strip()).group(1) for i in idx]
     # Las opciones son las ÚLTIMAS A, B, C, D del bloque.
@@ -234,7 +262,7 @@ def _parse(lines):
 
 # ── Evidencia de la Guía Saber 11 dentro de la competencia de la rejilla ─────
 # ⚠️ Criterio editorial (a revisar por el equipo académico), igual que
-# guia_mapeo.py: la competencia es la de la rejilla y no se cambia; aquí solo se
+# media_alta.py: la competencia es la de la rejilla y no se cambia; aquí solo se
 # elige cuál de sus evidencias describe mejor lo que pide la pregunta.
 COMP_GUIA = {'Interpretación y representación': '1', 'Formulación y ejecución': '2', 'Razonamiento y argumentación': '3'}
 
@@ -273,9 +301,9 @@ COLS = {'ID Nebulosa': 'nebulosaId', 'Prueba': 'prueba', '# Grado': 'grado', '# 
         'Origen de la clasificación': 'origen'}
 
 
-def leer_rejilla(repo):
+def leer_rejilla(repo, hoja=HOJA):
     import openpyxl  # pip install openpyxl
-    ws = openpyxl.load_workbook(os.path.join(repo, *REJILLA), data_only=True)[HOJA]
+    ws = openpyxl.load_workbook(os.path.join(repo, *REJILLA), data_only=True)[hoja]
     head = [c.value for c in ws[1]]
     assert all(h in COLS for h in head), head
     out = {}
@@ -323,6 +351,15 @@ COMPARTIDO = {75: 'mtp-01', 90: 'mtp-02', 104: 'mtp-03', 113: 'mtp-04'}
 # ── Rondas predeterminadas ───────────────────────────────────────────────────
 CUPO = {'1': 4, '2': 4, '3': 2}   # 10 preguntas: 34 / 43 / 23 % (saberGuide.js)
 
+# Las rondas que ya cargó 0089 en la BD (las eligió elegir_rondas con el Word de
+# nov 2026). Se fijan: con el Word de dic 2026 cambian algunos tiempos y el
+# algoritmo elegiría otras, lo que obligaría a otra migración sin motivo.
+# Para cambiarlas, borrar esto y escribir una migración nueva (CLAUDE.md §14).
+RONDAS_CARGADAS = (
+    ['mt-006', 'mt-023', 'mt-056', 'mt-083', 'mt-093', 'mt-112', 'mt-117', 'mt-141', 'mt-209', 'mt-219'],
+    ['mt-003', 'mt-010', 'mt-016', 'mt-043', 'mt-055', 'mt-137', 'mt-144', 'mt-155', 'mt-198', 'mt-217'],
+)
+
 
 def elegir_rondas(qs):
     """Primera ronda: dificultad media; final: difícil. Cumple el reparto por
@@ -345,8 +382,8 @@ def elegir_rondas(qs):
 
 
 # ── Todo junto ───────────────────────────────────────────────────────────────
-def _abrir(work, nombre):
-    im = Image.open(os.path.join(work, 'img', FOLDER, nombre))
+def _abrir(work, nombre, folder=FOLDER):
+    im = Image.open(os.path.join(work, 'img', folder, nombre))
     if im.mode in ('RGBA', 'LA', 'P'):
         im = im.convert('RGBA')
         bg = Image.new('RGB', im.size, (255, 255, 255))
@@ -454,7 +491,11 @@ def build(work, repo, save_jpg):
         filas[qid] = {**fila, 'numDocumento': b['num']}
 
     _escribir_rejilla(repo, filas)
-    r1, r2 = elegir_rondas(preguntas)
+    r1, r2 = RONDAS_CARGADAS if RONDAS_CARGADAS else elegir_rondas(preguntas)
+    ids = {q['id']: q for q in preguntas}
+    for r, dif in ((r1, 'media'), (r2, 'dificil')):
+        assert all(ids[i]['difficulty'] == dif for i in r), r
+        assert Counter(ids[i]['evidencia'][0] for i in r) == Counter(CUPO), r
     print('matemáticas', len(preguntas), Counter(q['difficulty'] for q in preguntas),
           Counter(q['evidencia'] for q in preguntas))
     for p in pasajes.values():
@@ -463,8 +504,8 @@ def build(work, repo, save_jpg):
     return preguntas, pasajes, r1, r2
 
 
-def _escribir_rejilla(repo, filas):
-    """src/lib/rejillaMatematicas.json — datos de la rejilla por pregunta, para
+def _escribir_rejilla(repo, filas, hoja=HOJA, prefijo=PREFIJO, archivo='rejillaMatematicas.json'):
+    """src/lib/rejilla<Área>.json — datos de la rejilla por pregunta, para
     los informes. Textos largos deduplicados (mismo patrón que rejillaTareas.json):
     cada pregunta apunta por índice a `textos`."""
     textos, idx = [], {}
@@ -488,11 +529,11 @@ def _escribir_rejilla(repo, filas):
             'complejidad': f['complejidad'], 'origen': ref(f['origen']),
         }
     out = {
-        '_generado': 'NO EDITAR A MANO — lo genera scripts/banco-preguntas/build.py desde scripts/data/rejillas-ceinfes-2022.xlsx (hoja Matemáticas).',
-        '_formato': 'Cada pregunta del banco (id mt-NNN) apunta por índice a `textos`; -1 = sin dato. `n` = número de la pregunta en el Word original.',
+        '_generado': f'NO EDITAR A MANO — lo genera scripts/banco-preguntas/build.py desde scripts/data/rejillas-ceinfes-2022.xlsx (hoja {hoja}).',
+        '_formato': f'Cada pregunta del banco (id {prefijo}-NNN) apunta por índice a `textos`; -1 = sin dato. `n` = número de la pregunta en el Word original.',
         'textos': textos,
         'preguntas': preguntas,
     }
-    dst = os.path.join(repo, 'src', 'lib', 'rejillaMatematicas.json')
+    dst = os.path.join(repo, 'src', 'lib', archivo)
     with open(dst, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))

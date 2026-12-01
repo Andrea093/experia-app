@@ -26,7 +26,7 @@ export const parentEmailHtml = ({ studentName, sessionTitle, fecha, mine, curso,
   const nombre = esc((studentName || '').split(' ')[0] || 'su hijo(a)')
   const filas = [
     ...cmp.competencias.flatMap(g => g.rows.map(r => barra(cmp.competencias.length > 1 ? `${g.label}: ${r.short}` : r.label, r.pct, r.curso))),
-    ...cmp.componentes.map(r => barra(`Componente ${r.label}`, r.pct, r.curso)),
+    ...cmp.componentes.map(r => barra(`Componente ${r.fullLabel}`, r.pct, r.curso)),
   ].join('')
   return `<div style="font-family:Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;color:#1A1A2E">
   <div style="background:linear-gradient(120deg,#7B3FA0,#B84B8A,#E87A48);padding:24px;border-radius:12px 12px 0 0;text-align:center">

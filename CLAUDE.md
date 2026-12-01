@@ -727,13 +727,10 @@ módulos son rondas de preguntas que la Clase en Vivo muestra **una a una**
   `isQuestionRound`/`displayType` de `src/lib/questionBankMeta.js`.
   `passingScore: 0`: una ronda nunca frena la ruta.
 - **Banco** (`src/lib/questionBank.json`, ~800 KB, chunk lazy fuera del
-  precaché): 670 preguntas — Matemáticas 226, Lectura crítica 160, Biología 55,
-  Química 55, Física 55 y Ciencias Sociales 119 (245 de Lectura, Ciencias y
-  Sociales llegaron en nov 2026, en `scripts/data/banco-preguntas/ampliacion-2026/`,
-  `ampliacion.py`; sin dificultad fina: todas "Difícil", y Alto/Muy alto va en
-  `topic`). Las rondas de Sociales las carga
-  `0078_rondas_sociales.sql` (recorre la familia completa del curso, copias de
-  copias incluidas). GENERADO desde los Word por `scripts/banco-preguntas/build.py` — ver su
+  precaché): 902 preguntas — Matemáticas 226, Lectura crítica 193, Sociales y
+  Ciudadanas 227, Biología 115, Física 62 y Química 79. Desde dic 2026 las seis
+  son bancos «media o alta» con la rejilla CEINFES (abajo); ver
+  `scripts/banco-preguntas/README.md`. GENERADO desde los Word por `scripts/banco-preguntas/build.py` — ver su
   README. No editar a mano.
 - **Matemáticas = banco con rejilla CEINFES (nov 2026).** El documento
   «Preguntas de dificultad media o alta — Matemáticas» (229 preguntas de los
@@ -742,8 +739,11 @@ módulos son rondas de preguntas que la Clase en Vivo muestra **una a una**
   pidió **omitir la 144, la 202 y la 209** y correr la numeración: quedan 226,
   ids **`mt-001`…`mt-226`** (la 145 del Word es `mt-144`). Lo arma
   `scripts/banco-preguntas/matematicas.py` cruzando cada pregunta con su fila de
-  la **rejilla** `scripts/data/rejillas-ceinfes-2022.xlsx` (hoja Matemáticas; el
-  libro trae también Lectura, Sociales y Ciencias, aún sin usar).
+  la **rejilla** `scripts/data/rejillas-ceinfes-2022.xlsx` (hoja Matemáticas).
+  Dic 2026: llegó el Word «opciones en texto» — en 23 preguntas las opciones que
+  eran imagen ahora son texto/fórmula; mismos ids. Las rondas quedan FIJAS en
+  `RONDAS_CARGADAS` (las que cargó 0089): con el Word nuevo cambian tiempos y el
+  algoritmo elegiría otras sin motivo.
   - **Dificultad real** del documento (Media/Difícil). Primera ronda = media,
     ronda final = difícil, ambas 4/4/2. Competencia = la de la rejilla; la
     evidencia de la guía dentro de esa competencia la elige `evidencia_guia`
@@ -769,6 +769,40 @@ módulos son rondas de preguntas que la Clase en Vivo muestra **una a una**
   - Historia: oct 2026 `mate-NN` reemplazó a `mat-NN` (0080). Nunca reutilizar
     un prefijo: el análisis de ítems agrupa por id. `isBankQuestionId`
     (`QuizCreatorModal`) lista los prefijos del banco: agregar ahí uno nuevo.
+- **Ciencias = bancos con rejilla CEINFES (dic 2026).** Biología 115 (con las 25
+  de «Ciencia, tecnología y sociedad»), Física 62 y Química 79 (`bi-`, `fi-`,
+  `qu-NNN`) reemplazan a `bio-`/`fis-`/`qui-NN`. Mismo `media_alta.py`; la hoja
+  «Ciencias Naturales» se cruza por ID Nebulosa. Evidencia por materia
+  (`evidencia_ciencias`). ⚠️ En las 25 CTS el Word y la rejilla no coinciden en
+  competencia/componente: se usa el Word (a revisar). Química, ronda final: Uso
+  comprensivo tiene 1 difícil y se completa con 2 medias. Rondas en BD:
+  `0093_bancos_ciencias_rejilla.sql` (además actualiza `mt-176` en su lugar).
+  Probada con `scripts/test-migraciones/run-bancos-0093.mjs`.
+- **Lectura y Sociales = bancos con rejilla CEINFES (dic 2026).** «Preguntas de
+  dificultad media o alta — opciones en texto» (193 y 227) reemplazan a TODO el
+  banco anterior (`lec-NN`, `soc-NN`: documentos base + ampliación). Ids
+  **`lc-NNN`** y **`sc-NNN`** con el número del Word. Lo arma
+  `scripts/banco-preguntas/media_alta.py`, con el mismo parser de
+  `matematicas.py` y las hojas «Lectura Crítica» y «Sociales y Ciudadanas».
+  - Competencia de la rejilla = la de la guía (una a una). Evidencia elegida por
+    `evidencia_lectura`/`evidencia_sociales` (componente + texto; editorial, a
+    revisar). Pista = «Tarea»; sin tarea (3 de Lectura, 22 de Sociales),
+    `PISTA_GENERAL` por competencia. Rondas: media / difícil, 3/4/3.
+  - Textos compartidos ("Usa el texto compartido… pregunta N") → texto de apoyo
+    `lcp-`/`scp-NNN`, fuera de las rondas predeterminadas. En Lectura el texto de
+    cada pregunta suelta va aparte (`lct-NNN`, si pasa de 250 caracteres); en
+    Sociales solo los muy largos (`sct-NNN`, > 700). «Tomado de…» de una imagen
+    va al final de la explicación.
+  - Rejilla por pregunta en `src/lib/rejillaBancoLectura.json` y
+    `rejillaBancoSociales.json` (⚠️ NO confundir con `rejillaSociales.json`, que
+    es la de la tabla de efectividad, `tareasRecomendaciones.js`).
+  - Los informes agrupan componentes por área (`componenteRows`: clave
+    "área|componente", `fullLabel` con el área si hay varias).
+  - `0092_bancos_opciones_en_texto.sql`: actualiza EN SU LUGAR las 23 preguntas
+    de Matemáticas en toda ronda donde estén (solo enunciado/opciones; la pista
+    del tutor se conserva) y reemplaza las rondas de Lectura y Sociales que
+    siguen 100 % con el banco anterior. Probada con
+    `scripts/test-migraciones/run-bancos-0092.mjs`.
   ⚠️ `build-rondas.mjs` ya **no reescribe** migraciones existentes (0075/0078
   están aplicadas): un cambio del banco después va en una migración nueva.
 - ⚠️ **REGLA QUE NO SE PUEDE ROMPER (nov 2026): cada ronda cumple la distribución
@@ -777,8 +811,8 @@ módulos son rondas de preguntas que la Clase en Vivo muestra **una a una**
   llevados a enteros por mayor residuo: en 10 preguntas, Matemáticas 4/4/2,
   Lectura 3/4/3, Sociales 3/4/3, Ciencias 3/3/4; mínimo 5 preguntas.
   - Cada pregunta guarda solo `evidencia` ('2.3'); de ahí salen afirmación y
-    competencia. La asociación del banco está en
-    `scripts/banco-preguntas/guia_mapeo.py` y es **criterio editorial, a revisar
+    competencia. La asociación del banco la hacen `matematicas.py` y
+    `media_alta.py` (`evidencia_*`) y es **criterio editorial, a revisar
     por el equipo académico**. Una pregunta propia del tutor debe elegir evidencia;
     a una del banco no se le puede cambiar (si no, reetiquetar "cuadraría" el reparto).
   - Mientras arma la ronda, el tutor ve una barra fija (`RoundBar`) con lo que falta o
@@ -1193,6 +1227,8 @@ VITE_SUPABASE_ANON_KEY=eyJ...
    - Aplicada `0088` (calendario del colegio, historial «Mis clases en vivo», comentarios de profesores, §17). Probada con `scripts/test-migraciones/run-historial-comentarios.mjs`.
    - Aplicada `0089` (nov 2026: Matemáticas pasa al banco de 226 preguntas con rejilla; cambia las rondas de los módulos 4 y 6, §14). Probada con `scripts/test-migraciones/run-rondas-matematicas-0089.mjs`.
    - Aplicada `0090` (informes de la Clase en Vivo, ranking semanal y acudientes, §18). Falta **publicar la Edge Function `send-parent-reports`** (`supabase functions deploy send-parent-reports`; usa el mismo secret `RESEND_API_KEY`). Probada con `scripts/test-migraciones/run-informes.mjs` y `run-informe-logica.mjs`.
+   - Aplicada `0092` (dic 2026: bancos «opciones en texto» — Matemáticas actualiza 23 preguntas en su lugar; Lectura y Sociales pasan a los bancos `lc-`/`sc-` con rejilla, §14). Probada con `scripts/test-migraciones/run-bancos-0092.mjs`.
+   - ⚠️ **Sin aplicar `0093`** (dic 2026: Ciencias pasa a los bancos `bi-`/`fi-`/`qu-` con rejilla; `mt-176` en su lugar, §14). Probada con `scripts/test-migraciones/run-bancos-0093.mjs`.
    - ⚠️ **Sin aplicar `0091`** (dic 2026: entrar a la Clase en Vivo con cuenta y código + candado de todos los cursos hasta la primera clase, §8). Va junto con el despliegue del frontend que lo usa: con uno sin el otro nadie puede entrar a una clase. Probada con `scripts/test-migraciones/run-live-codigo.mjs`.
    - Aplicada `0082` (biblioteca de versiones de ruta: `courses.version_note`, `courses.is_template` + RLS de plantillas, §16). Probada con `scripts/test-migraciones/run-versiones-ruta.mjs`.
    - Aplicada `0081` (llena los módulos que aún dicen "Pendiente" —apertura 1, estructura Saber 2, pausa activa 5— copiando, dentro de cada familia de curso y por título, el módulo ya lleno de otra copia). Causa: 0064–0067 y 0069 solo llenaron UNA copia por colegio de cada asignatura; la **ruta base** (la que ve un colegio sin versión propia, p. ej. CEINFES) quedó con "Pendiente". Probada con `scripts/test-migraciones/run-pendientes-base.mjs`.

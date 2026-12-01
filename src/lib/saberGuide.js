@@ -10,7 +10,7 @@
 // Si cambian los porcentajes, cambiarlos TAMBIÉN en esa función SQL.
 //
 // La pregunta guarda solo `evidencia` ('2.3'): de ahí salen la afirmación y la
-// competencia. La asociación del banco está en scripts/banco-preguntas/guia_mapeo.py.
+// competencia. La asociación del banco la hacen scripts/banco-preguntas/matematicas.py y media_alta.py.
 // =============================================
 
 const af = (n, text, evidencias) => ({ n, text, evidencias })

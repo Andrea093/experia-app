@@ -214,9 +214,9 @@ const SchoolReport = () => {
                 <CompetenciaBars groups={competenciaRows(agg)} />
               </>}
               {componenteRows(agg).length > 0 && <>
-                <SectionTitle>Matemáticas por componente</SectionTitle>
+                <SectionTitle>Por componente</SectionTitle>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {componenteRows(agg).map(r => <BarRow key={r.label} label={r.label} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} />)}
+                  {componenteRows(agg).map(r => <BarRow key={r.key} label={r.fullLabel} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} />)}
                 </div>
               </>}
 

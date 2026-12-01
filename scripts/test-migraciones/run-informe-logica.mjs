@@ -63,6 +63,11 @@ esperar('niveles: cada uno con descriptor', L.NIVELES.every(n => n.descripcion &
 esperar('fortaleza = más de 70 %', L.fortalezas(L.aggregate([...Array(10)].map((_, i) => r('x', i, i < 7, '1.1')))).length, 0)
 esperar('correo trae el nivel y su descriptor', html.includes('Nivel de desempeño') && html.includes('En calibración') && html.includes('Domina parcialmente'), true)
 
+// Componentes por área (dic 2026: Lectura y Sociales también los traen): no se mezclan.
+const mezcla = L.componenteRows(L.aggregate([r('x', 0, true, '1.1', 'Geometría'), { participant_id: 'x', module_id: 'm2', question_index: 0, is_correct: false, bank: 'lectura', evidencia: '1.1', componente: 'Dimensión valorativa' }]))
+esperar('componentes de dos áreas, con el área en la etiqueta', mezcla.map(x => x.fullLabel), ['Lectura crítica: Dimensión valorativa', 'Matemáticas: Geometría'])
+esperar('una sola área: sin prefijo', L.componenteRows(rep.agg).map(x => x.fullLabel), ['Estadística', 'Geometría'])
+
 const counts = L.aggregateCounts([{ bank: 'matematicas', evidencia: '1.1', componente: 'Geometría', total: 10, correct: 7 }, { bank: 'lectura', evidencia: '1.1', total: 4, correct: 1 }])
 esperar('informe del colegio: por materia', Object.keys(counts.materias), ['matematicas', 'lectura'])
 esperar('informe del colegio: total', [counts.all.total, counts.all.correct], [14, 8])

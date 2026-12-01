@@ -189,7 +189,7 @@ export const aggregate = (answers = []) => {
     const info = evidenceInfo(a.bank, a.evidencia)
     if (info) add(((comps[a.bank] ||= {})[info.competencia.id] ||= slot()), ok)
     else add(other, ok)
-    if (a.componente) add((componentes[a.componente] ||= slot()), ok)
+    if (a.componente) add((componentes[`${a.bank || ''}|${a.componente}`] ||= slot()), ok)
   }
   return { all, comps, componentes, other }
 }
@@ -204,7 +204,7 @@ export const aggregateCounts = (items = []) => {
     sum((materias[it.bank || 'otra'] ||= slot()), it)
     const info = evidenceInfo(it.bank, it.evidencia)
     sum(info ? ((comps[it.bank] ||= {})[info.competencia.id] ||= slot()) : other, it)
-    if (it.componente) sum((componentes[it.componente] ||= slot()), it)
+    if (it.componente) sum((componentes[`${it.bank || ''}|${it.componente}`] ||= slot()), it)
   }
   return { all, comps, componentes, other, materias }
 }
@@ -218,9 +218,18 @@ export const competenciaRows = (agg) => Object.keys(agg.comps).filter(a => SABER
     return { area, id: c.id, label: c.label, short: c.short, ...s, pct: p, nivel: nivel(p, s.total) }
   }),
 }))
-export const componenteRows = (agg) => Object.entries(agg.componentes)
-  .map(([label, s]) => { const p = pct(s.correct, s.total); return { label, ...s, pct: p, nivel: nivel(p, s.total) } })
-  .sort((a, b) => a.label.localeCompare(b.label))
+// Componentes de la rejilla CEINFES, por área (Matemáticas, Lectura y Sociales
+// los traen desde dic 2026). La clave es "área|componente": dos áreas no se
+// mezclan. `fullLabel` antepone el área solo si hay más de una.
+export const componenteRows = (agg) => {
+  const rows = Object.entries(agg.componentes).map(([key, s]) => {
+    const [area, label] = key.includes('|') ? key.split('|') : ['', key]
+    const p = pct(s.correct, s.total)
+    return { key, area, areaLabel: SABER_GUIDES[area]?.label || '', label, ...s, pct: p, nivel: nivel(p, s.total) }
+  }).sort((a, b) => a.areaLabel.localeCompare(b.areaLabel) || a.label.localeCompare(b.label))
+  const varias = new Set(rows.map(r => r.area)).size > 1
+  return rows.map(r => ({ ...r, fullLabel: varias && r.areaLabel ? `${r.areaLabel}: ${r.label}` : r.label }))
+}
 
 // Recomendaciones de contenido para 'docente' | 'estudiante' (la familia usa consejosFamilia):
 // primero lo más débil (70 % o menos: Alto-Medio o Alto-Bajo), máximo `max`. Si todo va bien, lo dice.
@@ -275,10 +284,10 @@ export const sessionReport = (answers = [], parts = []) => {
 // Une las filas del estudiante con las del curso por competencia/componente.
 export const comparar = (mine, curso) => {
   const cursoComp = Object.fromEntries(competenciaRows(curso).flatMap(g => g.rows).map(r => [`${r.area}|${r.id}`, r.pct]))
-  const cursoCpt = Object.fromEntries(componenteRows(curso).map(r => [r.label, r.pct]))
+  const cursoCpt = Object.fromEntries(componenteRows(curso).map(r => [r.key, r.pct]))
   return {
     competencias: competenciaRows(mine).map(g => ({ ...g, rows: g.rows.map(r => ({ ...r, curso: cursoComp[`${r.area}|${r.id}`] ?? null })) })),
-    componentes: componenteRows(mine).map(r => ({ ...r, curso: cursoCpt[r.label] ?? null })),
+    componentes: componenteRows(mine).map(r => ({ ...r, curso: cursoCpt[r.key] ?? null })),
     yo: pct(mine.all.correct, mine.all.total), cursoTotal: pct(curso.all.correct, curso.all.total),
   }
 }
