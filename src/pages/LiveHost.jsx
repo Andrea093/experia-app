@@ -455,6 +455,48 @@ const Launcher = ({ onStarted }) => {
   const [busy, setBusy]                 = React.useState(false)
   const [err, setErr]                   = React.useState('')
 
+  // Clases que este profesor dejó abiertas (dic 2026). La sesión activa solo se
+  // recordaba en sessionStorage de la pestaña que la abrió: en otra pestaña, otro
+  // equipo o tras cerrar sesión, la clase seguía activa (los estudiantes veían la
+  // invitación) sin forma de retomarla ni de cerrarla desde la app.
+  const [abiertas, setAbiertas] = React.useState([])
+  const [abBusy, setAbBusy]     = React.useState(null)
+  React.useEffect(() => {
+    if (!user?.id) return
+    let alive = true
+    supabase.from('live_sessions').select('id, code, title, course_id, created_at')
+      .eq('host_id', user.id).neq('status', 'ended').order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (error) console.warn('[live] no se pudieron leer las clases abiertas:', error.message)
+        if (alive) setAbiertas(data || [])
+      })
+    return () => { alive = false }
+  }, [user?.id])
+
+  const retomar = async (a) => {
+    setAbBusy(a.id); setErr('')
+    try {
+      const [s, { data, error }] = await Promise.all([
+        fetchSession(a.id),
+        supabase.from('course_modules').select('*').eq('course_id', a.course_id).order('"order"'),
+      ])
+      if (error) throw error
+      if (!s || s.status === 'ended') { setAbiertas(l => l.filter(x => x.id !== a.id)); return }
+      try { sessionStorage.setItem(HOST_KEY, JSON.stringify({ session: s.id, courseId: a.course_id })) } catch (_) {}
+      onStarted(s, a.course_id, enabledOnly(data))
+    } catch (e) { setErr('No se pudo retomar la clase: ' + (e?.message || e)) }
+    finally { setAbBusy(null) }
+  }
+
+  const cerrar = async (a) => {
+    if (!window.confirm(`¿Finalizar la clase ${a.code}?\n\nLos estudiantes conectados verán el podio y dejará de aparecerles la invitación.`)) return
+    setAbBusy(a.id); setErr('')
+    const { error } = await liveEnd(a.id)
+    setAbBusy(null)
+    if (error) setErr('No se pudo finalizar la clase: ' + error.message)
+    else setAbiertas(l => l.filter(x => x.id !== a.id))
+  }
+
   // El editor de ruta SIEMPRE edita el fork del colegio del profesor, nunca el
   // curso base (ver InstructorRouteEditor.jsx) — así que el contenido real
   // (incluidas preguntas de simulacro agregadas después, como en Sala de Escape
@@ -516,6 +558,27 @@ const Launcher = ({ onStarted }) => {
         <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--dark)', margin: '8px 0 4px' }}>Clase en Vivo Guiada</h1>
         <p style={{ fontSize: 14, color: 'var(--muted)' }}>Recorre toda la ruta del curso en vivo — tus estudiantes ven el mismo módulo que tú, a la par.</p>
       </div>
+
+      {abiertas.length > 0 && (
+        <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--orange-bg)', border: '1px solid var(--orange)', marginBottom: 22 }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--dark)', marginBottom: 4 }}>
+            Tienes {abiertas.length === 1 ? 'una clase en vivo abierta' : `${abiertas.length} clases en vivo abiertas`}
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>Retómala para seguir o finalízala para cerrarla.</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {abiertas.map(a => (
+              <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 10, background: 'var(--white)' }}>
+                <div style={{ flex: 1, minWidth: 160 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--dark)' }}>{a.title || 'Clase en vivo'} · <span style={{ letterSpacing: 2 }}>{a.code}</span></div>
+                  <div style={{ fontSize: 12, color: 'var(--subtle)' }}>Abierta {a.created_at ? new Date(a.created_at).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</div>
+                </div>
+                <Btn variant="secondary" disabled={!!abBusy} onClick={() => retomar(a)}>Retomar</Btn>
+                <Btn variant="danger" disabled={!!abBusy} onClick={() => cerrar(a)}>{abBusy === a.id ? '…' : 'Finalizar'}</Btn>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: .8, display: 'block', marginBottom: 6 }}>Curso</label>
       <select value={courseId} onChange={e => setCourseId(e.target.value)} style={{ ...inp, marginBottom: 18 }}>
@@ -746,9 +809,17 @@ const Control = ({ session: initial, moduleList, onExit }) => {
     finally { setBusyGoto(false) }
   }
 
+  // ⚠️ Cerrar la sesión manda sobre los XP del último módulo. Antes, si la RPC
+  // de XP fallaba, la excepción cortaba aquí sin aviso (nadie la atrapaba) y la
+  // clase nunca se cerraba: el botón "Finalizar" parecía no hacer nada.
   const finishSession = async () => {
-    if (currentModule) await liveCompleteModuleForParticipants({ session: session.id, moduleId: currentModule.id })
+    let xpError = null
+    if (currentModule) {
+      try { await liveCompleteModuleForParticipants({ session: session.id, moduleId: currentModule.id }) }
+      catch (e) { xpError = e; console.warn('[live] no se pudieron otorgar los XP del módulo:', e?.message || e) }
+    }
     await run(liveEnd(session.id))
+    if (xpError) alert('La clase se finalizó, pero no se pudieron registrar los XP del último módulo: ' + (xpError?.message || xpError))
   }
 
   // Finalizar en CUALQUIER momento, no solo al llegar al último módulo. Sin
@@ -761,7 +832,9 @@ const Control = ({ session: initial, moduleList, onExit }) => {
       + 'y dejará de aparecerles la invitación para unirse.'
     )) return
     setBusyGoto(true)
-    try { await finishSession() } finally { setBusyGoto(false) }
+    try { await finishSession() }
+    catch (e) { alert('Error: ' + (e?.message || e)) }
+    finally { setBusyGoto(false) }
   }
 
   // Siguiente pregunta del módulo actual, o siguiente módulo / fin de clase si
