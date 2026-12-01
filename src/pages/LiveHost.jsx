@@ -22,7 +22,7 @@ import {
   applyLiveTimeLimit, LIVE_QUESTION_SECONDS, LIVE_TIME_OPTIONS,
   fetchSession, fetchParticipants, fetchAnswerCounts,
   subscribeSession, subscribeParticipants, unsubscribe, subscribeFocus, watchClassPresence,
-  fetchSessionAnswers, sendParentReports,
+  fetchSessionAnswers, sendParentReports, throttle,
 } from '../lib/liveClient.js'
 import { primeAudio, isMuted, toggleMute, sStart, sReveal, sPodium, sSuspense, SUSPENSE_MS } from '../lib/sound.js'
 // =============================================
@@ -579,17 +579,20 @@ const Control = ({ session: initial, moduleList, onExit }) => {
   }, [session.id, session.module_id, session.questions, session.time_limit_s, session.status, qSeconds]) // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(() => {
-    let chS, chP
-    const reload = () => fetchParticipants(session.id).then(setParts)
+    let chS, chP, alive = true
+    const reload = () => fetchParticipants(session.id).then(p => { if (alive) setParts(p) })
+    // Cada respuesta cambia un puntaje y avisa aquí: en un salón de 100 son 100
+    // avisos en un minuto. Se agrupan para recargar la lista como máximo cada 1,5 s.
+    const reloadSoon = throttle(reload, 1500)
     const resync = () => { fetchSession(session.id).then(s => s && setSession(s)); reload() }
     reload()
     chS = subscribeSession(session.id, s => setSession(s))
-    chP = subscribeParticipants(session.id, reload)
+    chP = subscribeParticipants(session.id, reloadSoon)
     // Red de seguridad si el realtime se cae: re-sincroniza periódicamente y al volver a la pestaña
     const poll = setInterval(resync, 7000)
     const onVis = () => { if (document.visibilityState === 'visible') resync() }
     document.addEventListener('visibilitychange', onVis)
-    return () => { unsubscribe(chS); unsubscribe(chP); clearInterval(poll); document.removeEventListener('visibilitychange', onVis) }
+    return () => { alive = false; reloadSoon.cancel(); unsubscribe(chS); unsubscribe(chP); clearInterval(poll); document.removeEventListener('visibilitychange', onVis) }
   }, [session.id])
 
   // Salidas de la pestaña (broadcast, sin tabla): por estudiante, cuántas veces
@@ -873,13 +876,13 @@ const Control = ({ session: initial, moduleList, onExit }) => {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between',
           padding: '18px 22px', borderRadius: 18, background: 'var(--gradient)', color: '#fff', marginBottom: 14 }}>
           <div>
-            <div style={{ fontSize: 11, fontWeight: 700, opacity: .8, textTransform: 'uppercase', letterSpacing: 1.5 }}>PIN de acceso (unión por invitado)</div>
+            <div style={{ fontSize: 11, fontWeight: 700, opacity: .8, textTransform: 'uppercase', letterSpacing: 1.5 }}>Código de la clase</div>
             <div style={{ fontSize: 40, fontWeight: 900, letterSpacing: 6, lineHeight: 1.1 }}>{session.code}</div>
-            <div style={{ fontSize: 12, opacity: .85, marginTop: 4 }}>Tus estudiantes logueados se unen desde el aviso en su mapa.</div>
+            <div style={{ fontSize: 12, opacity: .85, marginTop: 4 }}>Tus estudiantes inician sesión y lo escriben en el aviso de su curso.</div>
           </div>
           <div style={{ background: '#fff', borderRadius: 12, padding: 8, lineHeight: 0 }}>
-            <img src={qrSrc} alt="QR para unirse" width={110} height={110} style={{ display: 'block', borderRadius: 6 }} />
-            <div style={{ fontSize: 10, color: '#6B7280', textAlign: 'center', marginTop: 4, fontWeight: 600 }}>Invitados sin cuenta</div>
+            <img src={qrSrc} alt="QR para entrar a la clase" width={110} height={110} style={{ display: 'block', borderRadius: 6 }} />
+            <div style={{ fontSize: 10, color: '#6B7280', textAlign: 'center', marginTop: 4, fontWeight: 600 }}>Entrar con el celular</div>
           </div>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 34, fontWeight: 900 }}>{parts.length}</div>

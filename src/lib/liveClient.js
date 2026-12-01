@@ -75,19 +75,33 @@ export const applyLiveTimeLimit = async (session, seconds) => {
 }
 
 // --- Estudiante ---
-export const joinLiveSession = async ({ code, nombre, apellido, correo, salon }) => {
-  const { data, error } = await supabase.rpc('join_live_session', {
-    p_code: code, p_nombre: nombre, p_apellido: apellido || null, p_correo: correo || null, p_salon: salon || null,
+// Unirse con el CÓDIGO que proyecta el profesor, siempre con sesión iniciada
+// (0091). Un mismo curso puede estar en vivo en varios salones a la vez, con
+// profesores y estudiantes distintos, y la base no sabe de qué salón es cada
+// estudiante: el código es lo que lo dice. `courseId` = curso efectivo del
+// estudiante (la copia del colegio si existe); el servidor rechaza un código
+// de otro curso. Nombre y correo salen del perfil. Ya no hay entrada anónima
+// ni entrada "a la clase más reciente del curso".
+export const joinLiveSessionByCode = async (code, courseId) => {
+  const { data, error } = await supabase.rpc('join_live_session_by_code', {
+    p_code: String(code || '').replace(/\D/g, ''), p_course_id: courseId,
   })
   if (error) throw error
   return data
 }
-// Unirse a la sesión guiada activa de un curso como estudiante logueado (sin
-// PIN; nombre/correo se autocompletan desde el perfil en el servidor).
-export const joinLiveSessionForCourse = async (courseId) => {
-  const { data, error } = await supabase.rpc('join_live_session_for_course', { p_course_id: courseId })
-  if (error) throw error
-  return data
+// Código que llegó por enlace o QR (#/live/<código>) antes de que el
+// estudiante entrara a su curso: el aviso de clase en vivo lo usa al cargar.
+export const PENDING_CODE_KEY = 'experia:live-pending-code'
+export const savePendingCode = (code) => {
+  try { if (code) sessionStorage.setItem(PENDING_CODE_KEY, String(code)) } catch (_) {}
+}
+// Se lee sin borrar: si el estudiante está en otra sala, el código espera a
+// que entre a la correcta. Se borra al usarlo (bien o mal).
+export const peekPendingCode = () => {
+  try { return sessionStorage.getItem(PENDING_CODE_KEY) || '' } catch (_) { return '' }
+}
+export const clearPendingCode = () => {
+  try { sessionStorage.removeItem(PENDING_CODE_KEY) } catch (_) {}
 }
 export const submitLiveAnswer = async ({ session, participant, index, answer, token }) => {
   const { data, error } = await supabase.rpc('submit_live_answer', {
@@ -134,12 +148,13 @@ export const fetchParticipants = async (sessionId) => {
     .eq('session_id', sessionId).order('score', { ascending: false }).order('joined_at', { ascending: true })
   return data || []
 }
-// ¿Este estudiante ya estuvo en una Clase en Vivo Guiada de este curso que ya
-// terminó? RPC (0063) porque live_participants.user_id no es legible por la
-// tabla directo (column-privileges, 0029) — usado por el candado de
-// "requires_live_to_start" (ver selectRequiresLiveToStart en store.jsx).
-export const hasCompletedLiveSession = async (courseId) => {
-  const { data, error } = await supabase.rpc('has_completed_live_session', { p_course_id: courseId })
+// ¿Este estudiante ya ENTRÓ alguna vez a una clase en vivo de este curso (o de
+// su familia: ruta base y copias por colegio)? Candado de TODOS los cursos
+// (dic 2026, 0091): hasta entrar a su primera clase con el código, el curso
+// queda bloqueado; después, habilitado para siempre. RPC porque
+// live_participants.user_id no es legible por la tabla directo (0029).
+export const hasJoinedLiveCourse = async (courseId) => {
+  const { data, error } = await supabase.rpc('has_joined_live_course', { p_course_id: courseId })
   if (error) throw error
   return !!data
 }
@@ -178,9 +193,10 @@ const freshChannel = (name) => {
   return supabase.channel(name)
 }
 // `scope`: nombre propio por consumidor. freshChannel tumba el canal que tenga el
-// mismo nombre, así que useGuidedSession y LiveQuestionView, que siguen la misma
-// sesión a la vez, no pueden compartirlo: el segundo dejaba sordo al primero y el
-// cambio de módulo tardaba hasta 7 s (el poll) en llegar al estudiante.
+// mismo nombre: si dos componentes siguieran la misma sesión con el mismo
+// nombre, el segundo dejaría sordo al primero. En la vista guiada ya hay una
+// sola escucha (useGuidedSession → prop `session` de LiveQuestionView); el
+// scope sigue haciendo falta para el profesor y la página del PIN.
 export const subscribeSession = (id, cb, scope = 'vista') =>
   freshChannel(`live-session-${scope}-${id}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'live_sessions', filter: `id=eq.${id}` },
@@ -323,61 +339,113 @@ export const useClassPresence = (sessionId, who, active = true) => {
   return { returns, dismiss: () => setReturns(0) }
 }
 
-// --- Hook: participantes de una sesión (ranking) ---
-// Fuente única para la vista guiada del estudiante: la barra de puntaje y la
-// vista de preguntas leen la misma lista (un solo canal realtime por sesión;
-// freshChannel tumbaría el de otro componente con el mismo nombre).
-export const useLiveParticipants = (sessionId) => {
+// --- Carga (nov 2026: salones de ~100, picos de 2.000 conectados) ---
+// Red de seguridad del estudiante cuando el realtime falla. El aviso normal
+// llega por realtime; este poll solo cubre una caída. Con 2.000 estudiantes,
+// 7 s eran ~850 consultas/s de fondo.
+export const LIVE_RESYNC_MS = 15000
+
+// Agrupa ráfagas: corre de inmediato y, si llegan más avisos dentro de `ms`,
+// una sola vez al final. Lo usa el panel del profesor, que sí escucha cada
+// respuesta en vivo (una escucha por salón).
+export const throttle = (fn, ms) => {
+  let last = 0, timer = null
+  const run = () => { last = Date.now(); timer = null; fn() }
+  const call = () => {
+    if (timer) return
+    const wait = last + ms - Date.now()
+    if (wait <= 0) run(); else timer = setTimeout(run, wait)
+  }
+  call.cancel = () => { clearTimeout(timer); timer = null }
+  return call
+}
+
+// Paso actual de la clase: cambia al abrir, revelar o explicar una pregunta,
+// al cambiar de módulo y al terminar. El ranking del estudiante se recarga
+// con él (ver useStepParticipants).
+export const liveStepKey = (s) => s ? `${s.status}|${s.module_id}|${s.current_index}|${s.phase}` : ''
+
+// --- Hook: participantes de una sesión (ranking del ESTUDIANTE) ---
+// ⚠️ Sin realtime a propósito. Antes cada estudiante escuchaba los cambios de
+// live_participants: cada respuesta (que suma puntaje) avisaba a todo el salón
+// y cada uno recargaba la lista completa. Eso crece con el cuadrado: un salón
+// de 100 eran ~10.000 mensajes y ~10.000 consultas por pregunta. El estudiante
+// no necesita esa precisión: mientras la pregunta está abierta su ranking va
+// congelado (useFrozenParts) y al revelar ya están todos los puntajes. Así que
+// se recarga cuando cambia el paso de la clase (`stepKey`), con un pequeño
+// desfase al azar para que 100 estudiantes no consulten en el mismo
+// milisegundo, más un poll lento (rápido en el lobby, para ver quién llega).
+// No volver a suscribir al estudiante a live_participants.
+export const useStepParticipants = (sessionId, stepKey, phase) => {
   const [parts, setParts] = React.useState([])
-  React.useEffect(() => {
-    if (!sessionId) { setParts([]); return }
-    let alive = true
-    const reload = () => fetchParticipants(sessionId).then(p => { if (alive) setParts(p) })
-    reload()
-    const ch = subscribeParticipants(sessionId, reload)
-    const poll = setInterval(reload, 7000)
-    return () => { alive = false; unsubscribe(ch); clearInterval(poll) }
+  const alive = React.useRef(true)
+  const reload = React.useCallback(() => {
+    if (sessionId) fetchParticipants(sessionId).then(p => { if (alive.current) setParts(p) })
   }, [sessionId])
+  React.useEffect(() => {
+    alive.current = true
+    if (!sessionId) { setParts([]); return }
+    reload()
+    return () => { alive.current = false }
+  }, [sessionId, reload])
+  React.useEffect(() => {
+    if (!sessionId || !stepKey) return
+    const t = setTimeout(reload, 300 + Math.random() * 1200)
+    return () => clearTimeout(t)
+  }, [sessionId, stepKey, reload])
+  React.useEffect(() => {
+    if (!sessionId) return
+    const poll = setInterval(reload, phase === 'lobby' ? 5000 : 20000)
+    return () => clearInterval(poll)
+  }, [sessionId, phase, reload])
   return parts
 }
+// Vista guiada: misma lista para la barra de puntaje y la vista de preguntas.
+export const useLiveParticipants = (sessionId, session) =>
+  useStepParticipants(sessionId, liveStepKey(session), session?.phase)
 
 // --- Hook: sesión guiada del curso del estudiante ---
 // Detecta si el profesor tiene una Clase en Vivo Guiada activa para
 // `courseId`, expone la sesión (para el banner de invitación) y una acción
 // `join()` para unirse con la identidad del estudiante logueado.
-const GUIDED_JOINED_KEY = 'experia:guided-joined' // { [courseId]: sessionId } — re-unirse tras recargar
+const GUIDED_JOINED_KEY = 'experia:guided-joined' // { [courseId]: { session, code } } — re-unirse tras recargar
+const readJoined = () => { try { return JSON.parse(sessionStorage.getItem(GUIDED_JOINED_KEY) || '{}') } catch (_) { return {} } }
+const writeJoined = (raw) => { try { sessionStorage.setItem(GUIDED_JOINED_KEY, JSON.stringify(raw)) } catch (_) {} }
 
 export const useGuidedSession = (courseId) => {
   const [session, setSession]         = React.useState(null)
   const [participant, setParticipant] = React.useState(null)
 
-  const join = React.useCallback(async () => {
-    const p = await joinLiveSessionForCourse(courseId)
+  // `code`: el que proyecta el profesor (0091). Lanza el error del servidor
+  // ("ese código es de otro curso", "ninguna clase activa"…) para que el
+  // aviso lo muestre tal cual.
+  const join = React.useCallback(async (code) => {
+    const p = await joinLiveSessionByCode(code, courseId)
     setParticipant(p)
-    try {
-      const raw = JSON.parse(sessionStorage.getItem(GUIDED_JOINED_KEY) || '{}')
-      raw[courseId] = p.session_id
-      sessionStorage.setItem(GUIDED_JOINED_KEY, JSON.stringify(raw))
-    } catch (_) { /* modo incógnito */ }
+    writeJoined({ ...readJoined(), [courseId]: { session: p.session_id, code: String(code).replace(/\D/g, '') } })
     return p
   }, [courseId])
 
   React.useEffect(() => { setSession(null); setParticipant(null) }, [courseId])
 
-  // Antes de unirse: vigila si el curso tiene una clase activa (para el banner
-  // de invitación) y reintenta el auto-join si el estudiante ya estaba dentro
-  // de ESTA sesión antes de recargar. Se apaga apenas hay `participant` — una
-  // vez unido, la sesión puntual la seguimos aparte (ver el efecto de abajo),
-  // así no quedan dos polls corriendo a la vez durante la clase.
+  // Antes de unirse: vigila si el curso tiene ALGUNA clase activa, para
+  // mostrar el aviso con la casilla del código. ⚠️ `session` aquí es solo "hay
+  // clase en el curso", NO la clase del estudiante: con varios salones del
+  // mismo curso puede ser la de otro profesor. Por eso ya no se bloquea la
+  // ruta ni se une a nadie sin código. Tras recargar, vuelve a entrar con el
+  // código que guardó la primera vez (si esa clase sigue activa). Se apaga
+  // apenas hay `participant`: la sesión propia la sigue el efecto de abajo.
   React.useEffect(() => {
     if (!courseId || participant) return
+    let tried = false
     const resync = () => fetchActiveSessionForCourse(courseId).then(s => {
       setSession(s)
-      if (s) {
-        try {
-          const raw = JSON.parse(sessionStorage.getItem(GUIDED_JOINED_KEY) || '{}')
-          if (raw[courseId] === s.id) join()
-        } catch (_) { /* modo incógnito */ }
+      const saved = readJoined()[courseId]
+      if (s && saved?.code && !tried) {
+        tried = true
+        join(saved.code).catch(() => {
+          const raw = readJoined(); delete raw[courseId]; writeJoined(raw)
+        })
       }
     })
     resync()
@@ -401,16 +469,18 @@ export const useGuidedSession = (courseId) => {
     let alive = true
     const resync = () => fetchSession(participant.session_id).then(s => { if (alive) setSession(s) })
     resync()
+    // Única escucha de la sesión en la vista guiada: GuidedClassView le pasa
+    // esta sesión a LiveQuestionView (prop `session`), que ya no abre su canal.
     const ch = subscribeSession(participant.session_id, setSession, 'guiada')
-    const poll = setInterval(resync, 7000)
-    return () => { alive = false; unsubscribe(ch); clearInterval(poll) }
+    const poll = setInterval(resync, LIVE_RESYNC_MS)
+    const onVis = () => { if (document.visibilityState === 'visible') resync() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { alive = false; unsubscribe(ch); clearInterval(poll); document.removeEventListener('visibilitychange', onVis) }
   }, [participant])
 
   // Limpia también `session` (no solo `participant`): si quedara la sesión
-  // 'ended' puesta, `pendingGuided` en app.jsx (`!!guided.session`) seguiría
-  // viendo un valor truthy y el candado de ruta (`RouteLockOverlay`) le
-  // seguiría tapando el mapa al estudiante — parecería que "no lo devuelve",
-  // aunque GuidedClassView ya lo haya soltado.
+  // 'ended' puesta, el aviso de clase en vivo seguiría mostrándose sobre la
+  // ruta aunque GuidedClassView ya haya soltado al estudiante.
   const leave = React.useCallback(() => { setParticipant(null); setSession(null) }, [])
 
   return { session, isJoined: !!participant, participant, join, leave }

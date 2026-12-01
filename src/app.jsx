@@ -1,13 +1,13 @@
 import React from 'react'
 import { useStore, nav, doLogout } from './store/store.jsx'
-import { selectActiveCourseTheme, selectRequiresLiveToStart, selectHasManyRooms, selectHasThemedCourse, wasRoomChosen, CLONE_PAGES } from './store/store.jsx'
+import { selectActiveCourseTheme, selectHasManyRooms, selectHasThemedCourse, wasRoomChosen, CLONE_PAGES } from './store/store.jsx'
 import { startIdleWatch } from './lib/idleTimeout.js'
 import { applySavedTheme, applyLightOnly } from './lib/theme.js'
-import { useGuidedSession, hasCompletedLiveSession } from './lib/liveClient.js'
+import { useGuidedSession, hasJoinedLiveCourse } from './lib/liveClient.js'
 import { NotifManager } from './components/ui.jsx'
 import CourseAmbient from './components/CourseAmbient.jsx'
 import { OnboardingModal } from './components/Onboarding.jsx'
-import GuidedSessionBanner, { RouteLockOverlay, WaitingFirstLiveOverlay } from './components/GuidedSessionBanner.jsx'
+import GuidedSessionBanner, { FirstLiveLockOverlay } from './components/GuidedSessionBanner.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import Header from './components/Header.jsx'
 
@@ -137,7 +137,7 @@ const App = () => {
   const selectedArea   = useStore(s => s.selectedArea);
   const hasCourses     = useStore(s => (s.courses || []).some(c => c.is_active));
   const enrolledCourse = useStore(s => s.enrolledCourseId);
-  // Fork del colegio si existe, igual a enrolledCourse si no (ver selectRequiresLiveToStart
+  // Fork del colegio si existe, igual a enrolledCourse si no (ver el candado de la primera clase
   // más abajo). La Clase en Vivo Guiada tiene que engancharse a ESTE id, no al de matrícula
   // en crudo: es el mismo id que usa el panel del profesor (LiveHost) tras su propia
   // resolución de fork, y el mismo que courseModules/session.module_id referencian — con
@@ -156,42 +156,37 @@ const App = () => {
   const guided         = useGuidedSession(isLoggedIn && user?.role === 'student' ? (effectiveCourseId || enrolledCourse) : null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
 
-  // Candado de "requires_live_to_start" (0063, solo Sala de Escape -
-  // Matemáticas hoy): mientras el estudiante nunca haya estado en una Clase
-  // en Vivo Guiada de ESTE curso, no puede avanzar por su cuenta. Se consulta
-  // solo cuando aplica (el curso lo exige) — no es un chequeo global.
-  const liveGateCourseId    = useStore(s => s.effectiveCourseId || s.enrolledCourseId);
-  const requiresLiveToStart = useStore(selectRequiresLiveToStart);
+  // ⚠️ Candado de TODOS los cursos (dic 2026, 0091). Mientras el estudiante
+  // no haya ENTRADO nunca a una clase en vivo de este curso (con el código de
+  // su profesor), no puede usar el curso. Al entrar a la primera queda
+  // habilitado para siempre (y para toda la familia del curso: ruta base y
+  // copias por colegio). Reemplaza al candado opcional `requires_live_to_start`
+  // (0063), que solo aplicaba a Matemáticas y se abría al TERMINAR la clase.
+  const liveGateCourseId = useStore(s => s.effectiveCourseId || s.enrolledCourseId);
   const [hasLiveHistory, setHasLiveHistory] = React.useState(null); // null = aún sin resolver
 
-  // Al terminar la Clase en Vivo Guiada, el estudiante ve el podio y sus
-  // resultados, y vuelve a su ruta con el botón de esa pantalla (GuidedClassView
-  // → `guided.leave`). No hay salida automática: a los 5 s que había antes no
-  // alcanzaba a leerlos. Ese "terminar" YA
-  // cumple el candado de más abajo para siempre — se marca aquí mismo, en el
-  // momento en que termina, en vez de esperar a que el efecto de la RPC se
-  // reevalúe (sus dependencias son curso/rol, nunca cambian a media clase, así
-  // que sin esto `hasLiveHistory` se quedaba en su valor `false` de antes de
-  // unirse y el candado volvía a aparecer apenas `guided.leave()` soltaba la
-  // sesión — el estudiante veía "bloqueado" justo después de completar la
-  // clase que se suponía debía desbloquearlo).
+  // Entrar a la clase YA cumple el candado: se marca en ese momento, sin
+  // esperar a que la consulta se repita (sus dependencias son curso/rol y no
+  // cambian a media clase). Sin esto, al volver de la clase a la ruta el
+  // candado reaparecería con el valor de antes de entrar.
   React.useEffect(() => {
-    if (guided.isJoined && guided.session?.status === 'ended') {
-      setHasLiveHistory(true);
-    }
-  }, [guided.isJoined, guided.session?.status]);
+    if (guided.isJoined) setHasLiveHistory(true);
+  }, [guided.isJoined]);
 
   React.useEffect(() => {
-    if (!(isLoggedIn && user?.role === 'student' && requiresLiveToStart && liveGateCourseId)) {
+    if (!(isLoggedIn && user?.role === 'student' && liveGateCourseId)) {
       setHasLiveHistory(null);
       return;
     }
-    let alive = true;
-    hasCompletedLiveSession(liveGateCourseId)
+    let alive = true, timer = null;
+    // Si la consulta falla (red), se reintenta: no se abre el curso por un
+    // error, pero tampoco se queda bloqueado para siempre quien ya lo tenía.
+    const check = () => hasJoinedLiveCourse(liveGateCourseId)
       .then(v => { if (alive) setHasLiveHistory(v); })
-      .catch(() => { if (alive) setHasLiveHistory(true); }); // si falla la consulta, no bloquear por un error de red
-    return () => { alive = false; };
-  }, [isLoggedIn, user?.role, requiresLiveToStart, liveGateCourseId]);
+      .catch(() => { if (alive) timer = setTimeout(check, 5000); });
+    check();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [isLoggedIn, user?.role, liveGateCourseId]);
 
   // Aplica el tema visual inmersivo del curso activo en el elemento raíz.
   // Solo cuando el estudiante está logueado y dentro de su curso — nunca en login/landing.
@@ -228,7 +223,8 @@ const App = () => {
   if (page === 'login'   && !isLoggedIn) return <React.Suspense fallback={null}><LoginPage /></React.Suspense>;
   // Verificación pública de certificado — no requiere autenticación
   if (page === 'cert') return <React.Suspense fallback={<PageSpinner />}><CertPage /></React.Suspense>;
-  // Aula en Vivo (estudiante) — página pública, se entra con PIN sin login
+  // Aula en Vivo: entrada por enlace o QR (#/live/<código>). Pública solo para
+  // poder pedir el inicio de sesión: guarda el código y lleva al curso (0091).
   if (page === 'live') return <React.Suspense fallback={<PageSpinner />}><LivePlayPage /></React.Suspense>;
   if (!isLoggedIn) { setTimeout(() => nav('landing'), 0); return null; }
 
@@ -238,25 +234,21 @@ const App = () => {
   // se saltan los guards de curso/área — si no, un docente clon sin curso
   // resuelto quedaría atrapado en la selección de curso y no podría entrar.
   const isClonePage = CLONE_PAGES.includes(page);
-  // Ruta bloqueada: hay una Clase en Vivo Guiada activa para el curso del
-  // estudiante y todavía no se unió (si ya se unió, el `return` de más abajo
-  // ya lo mandó a GuidedClassView, así que llegar aquí implica !isJoined).
-  // Las páginas del piloto clon quedan exceptuadas — viven al lado de la
-  // ruta de formación, no dentro de ella (mismo criterio que los guards de
-  // curso/área de más arriba).
-  const pendingGuided = role === 'student' && !!guided.session && !isClonePage;
-  // Candado permanente (hasta la primera Clase en Vivo) de cursos con
-  // `requires_live_to_start`. `pendingGuided` manda si ambos aplican a la vez
-  // (hay sesión activa esperando unirse Y nunca ha ido a una) — ahí sí hay
-  // algo concreto que hacer (unirse), así que ese aviso es más útil.
-  const waitingFirstLive = role === 'student' && requiresLiveToStart && hasLiveHistory === false && !isClonePage && !pendingGuided;
+  // ⚠️ Una clase en vivo activa en el curso ya no bloquea, por sí sola, a quien
+  // YA tiene el curso habilitado (dic 2026). Un mismo curso puede estar en vivo
+  // en varios salones a la vez, con profesores y estudiantes distintos:
+  // `guided.session` dice "hay una clase en este curso", no "es tu clase". Ese
+  // estudiante entra con el código desde el aviso (GuidedSessionBanner, 0091).
+  // Candado hasta la primera clase en vivo (ver hasLiveHistory arriba).
   // El perfil (pestaña "Mi avatar") queda FUERA del candado (nov 2026): en el
   // testeo el profesor abrió la clase antes de que entraran los estudiantes y
-  // nadie pudo crear su avatar — el candado tapaba también el perfil. Además el
-  // aviso para unirse pide crear el avatar primero si aún no lo tiene.
+  // nadie pudo crear su avatar. Además la tarjeta del candado pide crear el
+  // avatar antes de entrar si aún no lo tiene. Desde ahí también se cambia la
+  // contraseña.
   const onProfile = page === 'profile';
   const needsAvatar = role === 'student' && hasThemedCourse && !user?.avatarConfig;
-  const routeLocked = (pendingGuided || waitingFirstLive) && !onProfile;
+  const waitingFirstLive = role === 'student' && hasLiveHistory === false && !isClonePage && !onProfile;
+  const routeLocked = waitingFirstLive;
   // Esperar a que courses + userCourses estén cargados antes de decidir la ruta
   // del estudiante. Sin esto, el primer render ocurre con datos a medias y se ve
   // un parpadeo entre el mapa/onboarding y la selección de curso.
@@ -367,7 +359,8 @@ const App = () => {
         <Sidebar mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
       )}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
-        {role === 'student' && <GuidedSessionBanner session={guided.session} onJoin={guided.join} />}
+        {/* Con el curso bloqueado, la casilla del código va en la tarjeta del candado. */}
+        {role === 'student' && !waitingFirstLive && <GuidedSessionBanner session={guided.session} onJoin={guided.join} />}
         {!isFullPage && <Header onMenuClick={() => setMobileSidebarOpen(o => !o)} />}
         <main id="main-content" tabIndex="-1" className="page-enter" style={{ flex: 1, overflow: 'hidden', background: 'var(--bg)', outline: 'none', position: 'relative' }} key={page + (nodeId || '')}>
           <div style={{ height: '100%', ...(routeLocked ? { filter: 'blur(2px) saturate(.55)', pointerEvents: 'none', userSelect: 'none' } : {}) }}>
@@ -375,8 +368,7 @@ const App = () => {
               {renderPage()}
             </React.Suspense>
           </div>
-          {pendingGuided && !onProfile && <RouteLockOverlay session={guided.session} onJoin={guided.join} needsAvatar={needsAvatar} />}
-          {waitingFirstLive && !onProfile && <WaitingFirstLiveOverlay needsAvatar={needsAvatar} />}
+          {waitingFirstLive && <FirstLiveLockOverlay session={guided.session} onJoin={guided.join} needsAvatar={needsAvatar} />}
         </main>
       </div>
     </div>

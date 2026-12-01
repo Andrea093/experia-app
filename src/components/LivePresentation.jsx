@@ -297,6 +297,16 @@ export const LivePresentation = ({
           <div style={{ marginTop: 28, padding: '16px 20px', borderRadius: 16, background: 'rgba(0,0,0,.22)', maxWidth: 1000,
             fontSize: 'clamp(15px, 1.5vw, 22px)', lineHeight: 1.5 }}>📋 {appMod.task}</div>
         )}
+        {/* El estudiante entra con este código (0088): va en cada portada para
+            quien llegue tarde. */}
+        {!ended && (
+          <div style={{ marginTop: 28, display: 'inline-flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap', alignSelf: 'flex-start',
+            padding: '12px 20px', borderRadius: 16, background: 'rgba(255,255,255,.16)', border: '1px solid rgba(255,255,255,.3)' }}>
+            <span style={{ fontSize: 'clamp(13px, 1.2vw, 18px)', fontWeight: 700, opacity: .85 }}>Código para entrar</span>
+            <span style={{ fontSize: 'clamp(26px, 3vw, 46px)', fontWeight: 900, letterSpacing: 6 }}>{session.code}</span>
+            <span style={{ fontSize: 'clamp(13px, 1.2vw, 18px)', opacity: .85 }}>👥 {parts.length}</span>
+          </div>
+        )}
       </div>
     )
     return (
@@ -323,7 +333,7 @@ export const LivePresentation = ({
         </p>
         <div style={{ display: 'inline-flex', gap: 14, marginTop: 30, flexWrap: 'wrap', justifyContent: 'center' }}>
           <div style={{ padding: '14px 26px', borderRadius: 16, background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)' }}>
-            <div style={{ fontSize: 12, opacity: .7, fontWeight: 700, letterSpacing: 1.5 }}>PIN</div>
+            <div style={{ fontSize: 12, opacity: .7, fontWeight: 700, letterSpacing: 1.5 }}>CÓDIGO</div>
             <div style={{ fontSize: 'clamp(26px, 3vw, 46px)', fontWeight: 900, letterSpacing: 6 }}>{session.code}</div>
           </div>
           <div style={{ padding: '14px 26px', borderRadius: 16, background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)' }}>
@@ -504,7 +514,7 @@ export const LivePresentation = ({
         <div style={isMobile
           ? { flexBasis: '100%', display: 'flex', gap: 8, overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', paddingBottom: 2 }
           : { display: 'contents' }}>
-        <span style={{ ...BAR_BTN, cursor: 'default', letterSpacing: 2, order: 1 }} title="PIN para invitados sin cuenta">PIN {session.code}</span>
+        <span style={{ ...BAR_BTN, cursor: 'default', letterSpacing: 2, order: 1 }} title="Código que escriben tus estudiantes para entrar">Código {session.code}</span>
         <span style={{ ...BAR_BTN, cursor: 'default', order: 1 }} title="Estudiantes conectados">👥 {parts.length}</span>
         {!ended && (
           <label style={{ ...BAR_BTN, display: 'inline-flex', alignItems: 'center', gap: 6, order: 1 }} title="Tiempo por pregunta">

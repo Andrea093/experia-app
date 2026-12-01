@@ -1,8 +1,8 @@
 import React from 'react'
 import { Confetti, RichText, QuestionText, useMobile, ZoomImg } from './ui.jsx'
 import {
-  submitLiveAnswer, fetchSession, fetchParticipants, fetchAnswerCounts,
-  subscribeSession, subscribeParticipants, unsubscribe, openFocusReporter,
+  submitLiveAnswer, fetchSession, fetchAnswerCounts,
+  subscribeSession, unsubscribe, openFocusReporter, useStepParticipants, liveStepKey, LIVE_RESYNC_MS,
 } from '../lib/liveClient.js'
 import { sCorrect, sWrong, sTick, sPodium, sBell, sSend, sTimeout, sSuspense, SUSPENSE_MS, primeAudio } from '../lib/sound.js'
 import { optionOrder, liveSeed } from '../lib/liveShuffle.js'
@@ -312,7 +312,8 @@ const PollBars = ({ sessionId, moduleId, index, options, order, myAns }) => {
   React.useEffect(() => {
     let cancel = false
     const load = () => fetchAnswerCounts(sessionId, index, options.length, moduleId).then(c => { if (!cancel) setCounts(c) })
-    load(); const id = setInterval(load, 2000)
+    // 4 s: lo consulta cada estudiante del salón (100 a la vez) mientras dura la encuesta.
+    load(); const id = setInterval(load, 4000)
     return () => { cancel = true; clearInterval(id) }
   }, [sessionId, moduleId, index, options.length])
   const total = (counts || []).reduce((a, c) => a + c, 0) || 1
@@ -403,14 +404,21 @@ const writeLocal = (sessionId, map) => { try { sessionStorage.setItem(localKey(s
 // componente se suscribe por su cuenta — es el caso de la página del PIN.
 // `scoreBar`: pinta aquí la barra de puntos/puesto. La vista guiada la apaga
 // porque la pone ella misma sobre todas sus pantallas (lecciones incluidas).
-export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = null, moduleQuestions = null, bankArea = null, tutor = null, parts: partsProp = null, scoreBar = true, onExit = null }) => {
+// `session` (opcional): la sesión ya seguida por quien llama (la vista guiada,
+// vía useGuidedSession). Con ella este componente no abre otro canal ni otro
+// poll de la misma sesión. Sin ella la sigue por su cuenta.
+export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = null, moduleQuestions = null, bankArea = null, tutor = null, parts: partsProp = null, scoreBar = true, onExit = null, session: sessionProp = null }) => {
   const Center = Wrap || (({ children }) => <div style={{ maxWidth: 520, margin: '0 auto' }}>{children}</div>)
   const isMobile = useMobile()
   const card = isMobile ? cardMobile : cardStyle
-  const [session, setSession]   = React.useState(null)
-  const [ownParts, setParts]    = React.useState([])
-  const parts = partsProp || ownParts
+  const [ownSession, setSession] = React.useState(null)
+  const session = sessionProp || ownSession
+  const ownsSession = !sessionProp
   const ownsParts = !partsProp
+  // Página del PIN: ranking recargado por paso de la clase, sin realtime (ver
+  // useStepParticipants). En la vista guiada llega hecho por `parts`.
+  const ownParts = useStepParticipants(ownsParts ? participant.session_id : null, liveStepKey(session), session?.phase)
+  const parts = partsProp || ownParts
   const [myAnswers, setMy]      = React.useState({})
   const [feedback, setFeedback] = React.useState(null)
   const [sending, setSending]   = React.useState(false)
@@ -419,17 +427,15 @@ export const LiveQuestionView = ({ participant, Wrap, avatar = null, onEnded = n
   const [suspense, setSuspense] = React.useState(false)
 
   React.useEffect(() => {
-    let chS, chP
-    const reloadP = () => { if (ownsParts) fetchParticipants(participant.session_id).then(setParts) }
-    const resync = () => { fetchSession(participant.session_id).then(s => s && setSession(s)); reloadP() }
+    if (!ownsSession) return
+    const resync = () => fetchSession(participant.session_id).then(s => s && setSession(s))
     resync()
-    chS = subscribeSession(participant.session_id, s => setSession(s))
-    if (ownsParts) chP = subscribeParticipants(participant.session_id, reloadP)
-    const poll = setInterval(resync, 7000)
+    const chS = subscribeSession(participant.session_id, s => setSession(s))
+    const poll = setInterval(resync, LIVE_RESYNC_MS)
     const onVis = () => { if (document.visibilityState === 'visible') resync() }
     document.addEventListener('visibilitychange', onVis)
-    return () => { unsubscribe(chS); unsubscribe(chP); clearInterval(poll); document.removeEventListener('visibilitychange', onVis) }
-  }, [participant.session_id, ownsParts])
+    return () => { unsubscribe(chS); clearInterval(poll); document.removeEventListener('visibilitychange', onVis) }
+  }, [participant.session_id, ownsSession])
 
   React.useEffect(() => { setFeedback(null); setChosen(null) }, [session?.current_index, session?.phase === 'question'])
   // Las respuestas van por número de pregunta y cada módulo numera desde 0: sin

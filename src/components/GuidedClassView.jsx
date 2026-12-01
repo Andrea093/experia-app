@@ -81,7 +81,7 @@ const GuidedClassViewInner = ({ guided }) => {
 
   // Una sola suscripción a los participantes: la usan la barra de puntaje
   // (visible en TODAS las pantallas de la clase) y la vista de preguntas.
-  const parts = useLiveParticipants(participant?.session_id)
+  const parts = useLiveParticipants(participant?.session_id, session)
   // "En la clase" para el profesor mientras esta vista esté abierta: si el
   // estudiante cierra la pestaña, se va a otra parte o cambia de pestaña, el
   // panel del profesor lo avisa (Presence, liveClient.useClassPresence).
@@ -114,12 +114,12 @@ const renderStep = (session, participant, currentMod, avatar, tutor, parts, leav
   // Sesión finalizada: LiveQuestionView muestra el podio con confeti y los
   // resultados del estudiante, que vuelve a su ruta cuando termina de leerlos.
   if (session.status === 'ended') {
-    return <LiveQuestionView participant={participant} Wrap={Shell} avatar={avatar} parts={parts} scoreBar={false} onExit={leave} />
+    return <LiveQuestionView participant={participant} session={session} Wrap={Shell} avatar={avatar} parts={parts} scoreBar={false} onExit={leave} />
   }
 
   // Módulo interactivo (quiz o encuesta en vivo): reusa el ciclo ya construido.
   if (currentMod?.type === 'challenge' && (currentMod.ctype === 'quiz' || currentMod.ctype === 'poll')) {
-    return <LiveQuestionView participant={participant} Wrap={Shell} avatar={avatar} moduleQuestions={currentMod.questions} tutor={tutor}
+    return <LiveQuestionView participant={participant} session={session} Wrap={Shell} avatar={avatar} moduleQuestions={currentMod.questions} tutor={tutor}
       bankArea={currentMod.bank || null} parts={parts} scoreBar={false} />
   }
 
