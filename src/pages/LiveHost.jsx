@@ -13,7 +13,7 @@ import { LivePassage, hintDelayMs, OptionImage, optionsLayout, Countdown } from 
 import { LivePresentation, Podium, AwayIndicator } from '../components/LivePresentation.jsx'
 import { QuestionMetaChips, StrategyTip } from '../components/LiveQuestionMeta.jsx'
 import { sessionReport, competenciaRows, componenteRows, recomendaciones, aggregate } from '../lib/liveReport.js'
-import { Kpi, KpiRow, BarRow, CompetenciaBars, SectionTitle, RecoList, NivelChip } from '../components/ReportBlocks.jsx'
+import { Kpi, KpiRow, BarRow, CompetenciaBars, SectionTitle, RecoList, NivelChip, NivelesGuia } from '../components/ReportBlocks.jsx'
 import { parentEmailHtml } from '../lib/parentEmail.js'
 import { optionOrder, liveSeed } from '../lib/liveShuffle.js'
 import {
@@ -275,9 +275,13 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {}, exitLog = {} }) 
             <Kpi icon="👥" label="Participaron" value={`${rep.respondieron}/${rep.participantes}`} hint="respondieron al menos una pregunta" />
             <Kpi icon="❓" label="Preguntas" value={rep.total} hint="calificadas en la clase" />
             <Kpi icon="🎯" label="Acierto del curso" value={rep.promedio != null ? `${rep.promedio}%` : '—'} color={rep.nivelPromedio?.color} hint={rep.nivelPromedio?.label} />
-            {rep.mejor && <Kpi icon="💪" label="Fortaleza" value={`${rep.mejor.pct}%`} color="#15803D" hint={rep.mejor.short} />}
-            {rep.peor && rep.peor !== rep.mejor && <Kpi icon="🛠️" label="A reforzar" value={`${rep.peor.pct}%`} color="#B91C1C" hint={rep.peor.short} />}
+            {rep.mejor && <Kpi icon="💪" label="Mejor competencia" value={`${rep.mejor.pct}%`} color="#15803D" hint={rep.mejor.short} />}
+            {rep.peor && rep.peor !== rep.mejor && <Kpi icon="🛠️" label="Más baja" value={`${rep.peor.pct}%`} color="#B91C1C" hint={rep.peor.short} />}
           </KpiRow>
+          {rep.respondieron > 0 && <>
+            <SectionTitle>Niveles de desempeño del curso</SectionTitle>
+            <NivelesGuia conteo={rep.niveles} />
+          </>}
           {competenciaRows(rep.agg).length > 0 && <>
             <SectionTitle>Aciertos por competencia</SectionTitle>
             <CompetenciaBars groups={competenciaRows(rep.agg)} />
@@ -289,7 +293,7 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {}, exitLog = {} }) 
             </div>
           </>}
           <SectionTitle color="#EC671A">Recomendaciones generales para las próximas clases</SectionTitle>
-          <RecoList items={recomendaciones(rep.agg, 'docente', 4)} empty="El curso superó el 70 % en todas las competencias evaluadas. ¡Sigan así!" />
+          <RecoList items={recomendaciones(rep.agg, 'docente', 4)} empty="El curso está en Alto-Alto (más del 70 %) en todas las competencias evaluadas. ¡Sigan así!" />
           {rep.sinResponder > 0 && (
             <p style={{ fontSize: 12.5, color: '#92400E', margin: '10px 0 0' }}>
               ⚠️ {rep.sinResponder} estudiante(s) dejaron preguntas sin responder: revise la tabla para hacerles seguimiento.
@@ -307,7 +311,7 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {}, exitLog = {} }) 
               {hasAway && <th style={{ textAlign: 'right', padding: '6px 4px', width: 110 }}>Salió de la pestaña</th>}
               {hasExit && <th style={{ textAlign: 'right', padding: '6px 4px', width: 110 }}>Salió de la clase</th>}
               {rep && <th style={{ textAlign: 'right', padding: '6px 4px', width: 90 }}>Aciertos</th>}
-              {rep && <th style={{ textAlign: 'right', padding: '6px 4px', width: 100 }}>Nivel</th>}
+              {rep && <th style={{ textAlign: 'right', padding: '6px 4px', width: 100 }}>Nivel de desempeño</th>}
               <th style={{ textAlign: 'right', padding: '6px 4px', width: 70 }}>Puntaje</th>
             </tr>
           </thead>

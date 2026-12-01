@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabaseClient.js'
 import { useMobile, Btn } from '../components/ui.jsx'
 import { fetchSchoolReport, fetchWeeklyRanking } from '../lib/liveClient.js'
 import { BANK_AREAS } from '../lib/questionBankMeta.js'
-import { aggregateCounts, competenciaRows, componenteRows, recomendaciones, pct, nivel, semanaLabel, hoyBogota, restarDias } from '../lib/liveReport.js'
-import { Kpi, KpiRow, BarRow, CompetenciaBars, SectionTitle, RecoList, NivelChip } from '../components/ReportBlocks.jsx'
+import { aggregateCounts, competenciaRows, componenteRows, recomendaciones, pct, nivel, distribucionNiveles, semanaLabel, hoyBogota, restarDias } from '../lib/liveReport.js'
+import { Kpi, KpiRow, BarRow, CompetenciaBars, SectionTitle, RecoList, NivelChip, NivelesGuia } from '../components/ReportBlocks.jsx'
 import { useMyInstitutions, InstitutionSelect } from '../lib/useMyInstitutions.jsx'
 // =============================================
 // EXPERIA — Informe general del colegio (nov 2026, 0090). Para el admin
@@ -156,9 +156,11 @@ const SchoolReport = () => {
   const general = pct(agg.all.correct, agg.all.total)
   const materias = Object.entries(agg.materias).map(([bank, s]) => {
     const p = pct(s.correct, s.total)
-    return { bank, label: BANK_AREAS[bank]?.label || 'Otras preguntas', icon: BANK_AREAS[bank]?.icon || '❓', ...s, pct: p, nivel: nivel(p) }
+    return { bank, label: BANK_AREAS[bank]?.label || 'Otras preguntas', icon: BANK_AREAS[bank]?.icon || '❓', ...s, pct: p, nivel: nivel(p, s.total) }
   }).sort((a, b) => b.total - a.total)
-  const top = (data?.students || []).slice(0, 10)
+  // Todos los estudiantes con su nivel (orden: puntos). El % es aciertos ÷ preguntas respondidas.
+  const estudiantes = (data?.students || []).map(s => { const p = pct(s.correct, s.total); return { ...s, pct: p, nivel: nivel(p, s.total) } })
+  const conteoNiveles = distribucionNiveles(estudiantes.map(s => s.nivel))
 
   return (
     <div style={{ height: '100%', overflow: 'auto', WebkitOverflowScrolling: 'touch', background: 'var(--bg)' }}>
@@ -196,6 +198,11 @@ const SchoolReport = () => {
                 <Kpi icon="🎯" label="Acierto general" value={general != null ? `${general}%` : '—'} color={nivel(general)?.color} hint={nivel(general)?.label} />
               </KpiRow>
 
+              {estudiantes.some(s => s.nivel) && <>
+                <SectionTitle>Niveles de desempeño de los estudiantes</SectionTitle>
+                <NivelesGuia conteo={conteoNiveles} />
+              </>}
+
               {materias.length > 0 && <>
                 <SectionTitle>Por materia</SectionTitle>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -214,27 +221,27 @@ const SchoolReport = () => {
               </>}
 
               <SectionTitle color="#EC671A">Recomendaciones para el colegio</SectionTitle>
-              <RecoList items={recomendaciones(agg, 'docente', 5)} empty="El colegio superó el 70 % en todas las competencias evaluadas." />
+              <RecoList items={recomendaciones(agg, 'docente', 5)} empty="El colegio está en Alto-Alto (más del 70 %) en todas las competencias evaluadas." />
 
               {honor.length > 0 && <>
                 <SectionTitle color="#B45309">🏅 Mención de honor · semana {semanaLabel(honor[0].week_start)}</SectionTitle>
                 <p style={{ fontSize: 14, margin: 0 }}>{honor.map(h => `${['🥇', '🥈', '🥉'][Number(h.rank) - 1]} ${h.name} (${Number(h.points).toLocaleString('es-CO')} pts)`).join(' · ')}</p>
               </>}
 
-              <SectionTitle color="#1A1A2E">Mejores estudiantes del periodo</SectionTitle>
+              <SectionTitle color="#1A1A2E">Nivel de desempeño de cada estudiante</SectionTitle>
               <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ borderBottom: '2px solid #1A1A2E' }}>
                   <th style={{ textAlign: 'left', padding: '6px 4px' }}>#</th><th style={{ textAlign: 'left', padding: '6px 4px' }}>Estudiante</th>
                   <th style={{ textAlign: 'right', padding: '6px 4px' }}>Clases</th><th style={{ textAlign: 'right', padding: '6px 4px' }}>Aciertos</th>
-                  <th style={{ textAlign: 'right', padding: '6px 4px' }}>Nivel</th><th style={{ textAlign: 'right', padding: '6px 4px' }}>Puntos</th>
+                  <th style={{ textAlign: 'right', padding: '6px 4px' }}>Nivel de desempeño</th><th style={{ textAlign: 'right', padding: '6px 4px' }}>Puntos</th>
                 </tr></thead>
-                <tbody>{top.map((s, i) => {
-                  const p = pct(s.correct, s.total)
+                <tbody>{estudiantes.map((s, i) => {
+                  const p = s.pct
                   return <tr key={i} style={{ borderBottom: '1px solid #E5E7EB' }}>
                     <td style={{ padding: '5px 4px', color: '#6B7280' }}>{i + 1}</td><td style={{ padding: '5px 4px' }}>{s.name}</td>
                     <td style={{ padding: '5px 4px', textAlign: 'right' }}>{s.classes}</td>
                     <td style={{ padding: '5px 4px', textAlign: 'right' }}>{s.correct}/{s.total}{p != null && <span style={{ color: '#6B7280' }}> ({p}%)</span>}</td>
-                    <td style={{ padding: '5px 4px', textAlign: 'right' }}><NivelChip nivel={nivel(p)} /></td>
+                    <td style={{ padding: '5px 4px', textAlign: 'right' }}><NivelChip nivel={s.nivel} /></td>
                     <td style={{ padding: '5px 4px', textAlign: 'right', fontWeight: 800 }}>{Number(s.points).toLocaleString('es-CO')}</td>
                   </tr>
                 })}</tbody>

@@ -3,7 +3,7 @@ import { useStore } from '../store/store.jsx'
 import { useMobile } from '../components/ui.jsx'
 import { fetchMyLiveHistory, fetchWeeklyRanking } from '../lib/liveClient.js'
 import { aggregate, competenciaRows, componenteRows, consejosFamilia, fortalezas, pct, nivel, TIPS_GENERALES_FAMILIA, restarDias, hoyBogota } from '../lib/liveReport.js'
-import { Kpi, KpiRow, CompetenciaBars, BarRow, SectionTitle, RecoList } from '../components/ReportBlocks.jsx'
+import { Kpi, KpiRow, CompetenciaBars, BarRow, SectionTitle, RecoList, NivelDestacado, NivelesGuia } from '../components/ReportBlocks.jsx'
 // =============================================
 // EXPERIA — Informe para mi familia (nov 2026). Lo ve el estudiante (y su
 // acudiente, entrando con la cuenta del estudiante): cómo le ha ido en las
@@ -39,6 +39,7 @@ const FamilyReport = () => {
     bank: i.bank, evidencia: i.question?.evidencia, componente: i.question?.componente, correct: !!i.correct }))), [ultima])
   const nombre = (user?.name || '').split(' ')[0] || 'tu hijo(a)'
   const total = pct(agg.all.correct, agg.all.total)
+  const nivelGeneral = nivel(total, agg.all.total)
 
   return (
     <div style={{ height: '100%', overflow: 'auto', WebkitOverflowScrolling: 'touch', background: 'var(--bg)' }}>
@@ -76,10 +77,13 @@ const FamilyReport = () => {
             <KpiRow>
               <Kpi icon="🎮" label="Clases en vivo" value={list.length} />
               <Kpi icon="❓" label="Preguntas" value={agg.all.total} />
-              <Kpi icon="🎯" label="Respuestas correctas" value={`${total}%`} color={nivel(total)?.color} hint={nivel(total)?.label} />
+              <Kpi icon="🎯" label="Respuestas correctas" value={`${total}%`} color={nivelGeneral?.color} hint={nivelGeneral?.label} />
               {ultima && <Kpi icon="📅" label="Última clase" value={`${pct(aggUltima.all.correct, aggUltima.all.total) ?? 0}%`}
                 hint={`${ultima.course_name || ''} · ${new Date(ultima.ended_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}`} />}
             </KpiRow>
+            <NivelDestacado nivel={nivelGeneral} pct={total} quien={`Nivel de desempeño de ${nombre}`} />
+            <SectionTitle>Qué significa cada nivel</SectionTitle>
+            <NivelesGuia actual={nivelGeneral?.id} />
             {competenciaRows(agg).length > 0 && <>
               <SectionTitle>Por competencia (todas sus clases)</SectionTitle>
               <CompetenciaBars groups={competenciaRows(agg)} />

@@ -938,7 +938,13 @@ Lógica pura y TEXTOS en `src/lib/liveReport.js`; bloques visuales en
   responder, como la evidencia de 0086; 0090 rellenó los anteriores desde el módulo).
   La competencia sigue saliendo de `evidencia` + `bank` con `saberGuide.js`.
   "Acierto del curso" = aciertos / respuestas, en todos los informes (la misma vara).
-  Niveles (`nivel`): ≥70 % Fortaleza · 40–69 En progreso · <40 Por reforzar.
+  **Niveles de desempeño** (`nivel`, `NIVELES`; documento "Niveles de Desempeño" CEINFES, dic 2026):
+  Alto-Bajo 0–40 % · Alto-Medio 41–70 % · Alto-Alto 71–100 %, cada uno con su descriptor.
+  Con menos de 6 ítems → "En calibración" (`nivel(pct, n)`; sin `n` no aplica, p. ej. promedio del curso).
+  Se muestran con descriptor en los cuatro informes (`NivelesGuia`, `NivelDestacado` en ReportBlocks)
+  y en el correo; docente y colegio ven cuántos estudiantes hay en cada nivel y el nivel de cada uno.
+  ⚠️ Cortes y mínimo de 6 ítems: propuesta a validar con el equipo pedagógico. Pendiente del
+  documento (no implementado): comparación con el simulacro del lunes e insignia del checkpoint.
 - **Docente** (`ClosingReport` en `LiveHost.jsx`, se abre solo al terminar): indicadores,
   aciertos por competencia y componente, recomendaciones generales y tabla por
   estudiante (aciertos, nivel, salidas). Botón **📧 Enviar informe a padres**: arma un

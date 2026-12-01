@@ -14,11 +14,36 @@
 // =============================================
 import { SABER_GUIDES, evidenceInfo } from './saberGuide.js'
 
-// ── Niveles: lectura rápida de un porcentaje ────────────────────────────────
-export const nivel = (pct) => pct == null ? null
-  : pct >= 70 ? { id: 'fortaleza', label: 'Fortaleza', color: '#15803D', bg: '#DCFCE7' }
-  : pct >= 40 ? { id: 'progreso', label: 'En progreso', color: '#B45309', bg: '#FEF3C7' }
-  : { id: 'reforzar', label: 'Por reforzar', color: '#B91C1C', bg: '#FEE2E2' }
+// ── Niveles de desempeño (documento "Niveles de Desempeño", CEINFES, dic 2026) ──
+// Los ítems son siempre de complejidad media-alta: por eso el primer término es
+// constante ("Alto") y el segundo dice qué tan bien los domina el estudiante.
+// % de desempeño = correctos ÷ presentados × 100. Con menos de 6 ítems el nivel
+// se muestra "En calibración" (no se asigna todavía).
+// ⚠️ Los cortes (40 % / 70 %) y el mínimo de 6 ítems son propuesta inicial a
+// validar con el equipo pedagógico (lo dice el mismo documento).
+export const MIN_ITEMS_NIVEL = 6
+export const NIVELES = [
+  { id: 'alto-bajo', label: 'Alto-Bajo', rango: '0 % – 40 %', color: '#B91C1C', bg: '#FEE2E2',
+    descripcion: 'No domina ítems de nivel medio-alto. Necesita guía experta directa antes de intentar de nuevo.' },
+  { id: 'alto-medio', label: 'Alto-Medio', rango: '41 % – 70 %', color: '#B45309', bg: '#FEF3C7',
+    descripcion: 'Domina parcialmente. Resuelve con apoyo (pistas) o falla en el tramo superior de complejidad.' },
+  { id: 'alto-alto', label: 'Alto-Alto', rango: '71 % – 100 %', color: '#15803D', bg: '#DCFCE7',
+    descripcion: 'Domina los ítems. Resuelve de forma autónoma incluso en el tramo más exigente.' },
+]
+export const EN_CALIBRACION = { id: 'calibracion', label: 'En calibración', rango: `Menos de ${MIN_ITEMS_NIVEL} ítems`, color: '#6B7280', bg: '#F3F4F6',
+  descripcion: `Todavía no hay suficientes ítems (mínimo ${MIN_ITEMS_NIVEL}) para asignar un nivel con confianza.` }
+
+// `n` = ítems presentados; si se omite, no se aplica la salvaguarda (promedios de curso).
+export const nivel = (pct, n = null) => pct == null ? null
+  : n != null && n < MIN_ITEMS_NIVEL ? EN_CALIBRACION
+  : pct <= 40 ? NIVELES[0] : pct <= 70 ? NIVELES[1] : NIVELES[2]
+
+// Cuántos estudiantes hay en cada nivel (incluye "En calibración"); ignora a quien no tiene nivel.
+export const distribucionNiveles = (niveles) => {
+  const out = [...NIVELES].reverse().concat(EN_CALIBRACION).map(n => ({ ...n, count: 0 }))
+  niveles.filter(Boolean).forEach(n => { const o = out.find(x => x.id === n.id); if (o) o.count++ })
+  return out
+}
 
 export const pct = (correct, total) => total ? Math.round((correct / total) * 100) : null
 
@@ -106,15 +131,15 @@ export const TIPS_COMPONENTE = {
 // Un mensaje principal según cómo le va en general y, si un área le cuesta,
 // cómo acompañarlo en ella sin presionar. `{nombre}` y `{area}` se reemplazan.
 export const CONSEJOS_FAMILIA = {
-  fortaleza: {
+  'alto-alto': {
     titulo: 'Va muy bien: ayúdele a mantener la calma y la confianza',
     texto: 'Reconozca su esfuerzo con palabras concretas ("vi lo juicioso que has sido"). Evite cargarle expectativas extra: a quien le va bien también le pesa la presión. Recuérdele que lo importante es disfrutar el proceso y llegar tranquilo.',
   },
-  progreso: {
+  'alto-medio': {
     titulo: 'Va avanzando: celebre cada paso',
     texto: 'Fíjese en lo que ha mejorado, no solo en lo que falta. Pregúntele cómo se siente con la preparación y escúchelo sin juzgar. Frases como "vas por buen camino" o "confío en ti" le dan más impulso que una comparación.',
   },
-  reforzar: {
+  'alto-bajo': {
     titulo: 'Le está costando: hoy necesita sobre todo su apoyo',
     texto: 'Es normal sentirse frustrado al principio. Evite regaños o comparaciones con hermanos o compañeros; dígale que equivocarse es parte de aprender y que usted está con él o ella. Un ambiente tranquilo en casa le ayuda más que la presión.',
   },
@@ -129,9 +154,9 @@ export const consejosFamilia = (agg, max = 2) => {
   const general = pct(agg.all.correct, agg.all.total)
   if (general == null) return []
   const items = [{ ...CONSEJOS_FAMILIA[nivel(general).id], nivel: nivel(general) }]
-  const debil = competenciaRows(agg).map(g => ({ area: g.label, rows: g.rows.filter(r => r.pct < 40) }))
+  const debil = competenciaRows(agg).map(g => ({ area: g.label, rows: g.rows.filter(r => r.pct <= 40) }))
     .filter(g => g.rows.length).sort((a, b) => Math.min(...a.rows.map(r => r.pct)) - Math.min(...b.rows.map(r => r.pct)))[0]
-  if (debil && nivel(general).id !== 'reforzar') {
+  if (debil && nivel(general).id !== 'alto-bajo') {
     items.push({ titulo: CONSEJOS_FAMILIA.area.titulo.replace('{area}', debil.area),
       texto: CONSEJOS_FAMILIA.area.texto.replaceAll('{area}', debil.area) })
   }
@@ -190,31 +215,31 @@ export const competenciaRows = (agg) => Object.keys(agg.comps).filter(a => SABER
   rows: SABER_GUIDES[area].competencias.filter(c => agg.comps[area][c.id]).map(c => {
     const s = agg.comps[area][c.id]
     const p = pct(s.correct, s.total)
-    return { area, id: c.id, label: c.label, short: c.short, ...s, pct: p, nivel: nivel(p) }
+    return { area, id: c.id, label: c.label, short: c.short, ...s, pct: p, nivel: nivel(p, s.total) }
   }),
 }))
 export const componenteRows = (agg) => Object.entries(agg.componentes)
-  .map(([label, s]) => { const p = pct(s.correct, s.total); return { label, ...s, pct: p, nivel: nivel(p) } })
+  .map(([label, s]) => { const p = pct(s.correct, s.total); return { label, ...s, pct: p, nivel: nivel(p, s.total) } })
   .sort((a, b) => a.label.localeCompare(b.label))
 
 // Recomendaciones de contenido para 'docente' | 'estudiante' (la familia usa consejosFamilia):
-// primero lo más débil (bajo 70 %), máximo `max`. Si todo va bien, lo dice.
+// primero lo más débil (70 % o menos: Alto-Medio o Alto-Bajo), máximo `max`. Si todo va bien, lo dice.
 export const recomendaciones = (agg, audiencia, max = 3) => {
   const items = []
   competenciaRows(agg).forEach(g => g.rows.forEach(r => {
     const t = RECOMENDACIONES[r.area]?.[r.id]?.[audiencia]
-    if (t && r.pct < 70) items.push({ pct: r.pct, titulo: `${g.label} · ${r.short}`, texto: t, nivel: r.nivel })
+    if (t && r.pct <= 70) items.push({ pct: r.pct, titulo: `${g.label} · ${r.short}`, texto: t, nivel: r.nivel })
   }))
   componenteRows(agg).forEach(r => {
     const t = TIPS_COMPONENTE[r.label]?.[audiencia]
-    if (t && r.pct < 70) items.push({ pct: r.pct, titulo: `Componente: ${r.label}`, texto: t, nivel: r.nivel })
+    if (t && r.pct <= 70) items.push({ pct: r.pct, titulo: `Componente: ${r.label}`, texto: t, nivel: r.nivel })
   })
   return items.sort((a, b) => a.pct - b.pct).slice(0, max)
 }
 
-// Fortalezas (≥ 70 %), de mayor a menor.
+// Fortalezas (> 70 %, Alto-Alto), de mayor a menor.
 export const fortalezas = (agg) => competenciaRows(agg).flatMap(g => g.rows.map(r => ({ ...r, area: g.label })))
-  .filter(r => r.pct >= 70).sort((a, b) => b.pct - a.pct)
+  .filter(r => r.pct > 70).sort((a, b) => b.pct - a.pct)
 
 // ── Informe de una sesión (docente) ─────────────────────────────────────────
 // answers: filas de live_answers de la sesión; parts: participantes (ranking).
@@ -228,7 +253,7 @@ export const sessionReport = (answers = [], parts = []) => {
     const s = byPart[p.id] || slot()
     const pc = pct(s.correct, total)
     return { id: p.id, name: [p.nombre, p.apellido].filter(Boolean).join(' '), salon: p.salon, score: p.score,
-      answered: s.total, correct: s.correct, total, pct: pc, nivel: nivel(pc) }
+      answered: s.total, correct: s.correct, total, pct: pc, nivel: nivel(pc, total) }
   })
   const conRespuestas = students.filter(s => s.answered > 0)
   const agg = aggregate(graded)
@@ -241,6 +266,7 @@ export const sessionReport = (answers = [], parts = []) => {
   return {
     total, participantes: parts.length, respondieron: conRespuestas.length, promedio, nivelPromedio: nivel(promedio),
     agg, students, mejor, peor,
+    niveles: distribucionNiveles(students.filter(x => x.answered > 0).map(x => x.nivel)),
     sinResponder: students.filter(s => s.total && s.answered < s.total).length,
   }
 }

@@ -1,8 +1,8 @@
 import React from 'react'
 import { fetchMyLiveResults, fetchSessionAnswers } from '../lib/liveClient.js'
 import { summarizeLiveResults } from '../lib/saberGuide.js'
-import { aggregate, comparar, recomendaciones } from '../lib/liveReport.js'
-import { BarRow, CompetenciaBars, RecoList } from './ReportBlocks.jsx'
+import { aggregate, comparar, recomendaciones, nivel, pct } from '../lib/liveReport.js'
+import { BarRow, CompetenciaBars, RecoList, NivelesGuia, NivelDestacado } from './ReportBlocks.jsx'
 // =============================================
 // EXPERIA — Modo Aula en Vivo: lo que acertó el estudiante al terminar la clase,
 // en total y por competencia. Va en su propio chunk (lazy desde LiveQuestionView)
@@ -109,6 +109,19 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
           {total - answered === 1 ? 'Una pregunta quedó sin responder.' : `${total - answered} preguntas quedaron sin responder.`}
         </p>
       )}
+      {(() => {
+        // Nivel de desempeño sobre las preguntas presentadas (las no respondidas cuentan como no acertadas).
+        const yo = pct(correct, total), n = nivel(yo, total)
+        return n && (
+          <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <NivelDestacado nivel={n} pct={yo} />
+            <details>
+              <summary style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--muted)', cursor: 'pointer' }}>¿Qué significa cada nivel?</summary>
+              <div style={{ marginTop: 8 }}><NivelesGuia actual={n.id} /></div>
+            </details>
+          </div>
+        )
+      })()}
       {cmp && cmp.cursoTotal != null && (
         <p style={{ fontSize: 13.5, color: 'var(--dark)', margin: '8px 0 0' }}>
           Tú: <b>{cmp.yo}%</b> · Promedio del curso: <b>{cmp.cursoTotal}%</b> {cmp.yo >= cmp.cursoTotal ? '🎉' : ''}
@@ -125,7 +138,7 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
             </div>
           </>}
           <div style={{ fontSize: 11, fontWeight: 700, color: '#EC671A', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Qué practicar</div>
-          <RecoList items={practicar} empty="¡Excelente! Superaste el 70 % en todo lo evaluado." />
+          <RecoList items={practicar} empty="¡Excelente! Estás en Alto-Alto (más del 70 %) en todo lo evaluado." />
         </div>
       )}
       {!cmp && groups.length > 0 && (
