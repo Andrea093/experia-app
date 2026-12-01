@@ -134,7 +134,7 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
           {cmp.componentes.length > 0 && <>
             <div style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 10px' }}>Por componente</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {cmp.componentes.map(r => <BarRow key={r.label} label={r.label} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} curso={r.curso} cursoLabel="Promedio del curso" />)}
+              {cmp.componentes.map(r => <BarRow key={r.key} label={r.fullLabel} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} curso={r.curso} cursoLabel="Promedio del curso" />)}
             </div>
           </>}
           <div style={{ fontSize: 11, fontWeight: 700, color: '#EC671A', textTransform: 'uppercase', letterSpacing: 1, margin: '16px 0 8px' }}>Qué practicar</div>

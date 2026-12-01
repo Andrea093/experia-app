@@ -289,7 +289,7 @@ const ClosingReport = ({ session, parts, onSaved, awayLog = {}, exitLog = {} }) 
           {componenteRows(rep.agg).length > 0 && <>
             <SectionTitle>Aciertos por componente</SectionTitle>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {componenteRows(rep.agg).map(r => <BarRow key={r.label} label={r.label} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} />)}
+              {componenteRows(rep.agg).map(r => <BarRow key={r.key} label={r.fullLabel} pct={r.pct} correct={r.correct} total={r.total} nivel={r.nivel} />)}
             </div>
           </>}
           <SectionTitle color="#EC671A">Recomendaciones generales para las próximas clases</SectionTitle>

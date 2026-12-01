@@ -1,4 +1,4 @@
-// Genera las migraciones de las rondas (0075, 0078, 0080, 0084, 0089) a partir del
+// Genera las migraciones de las rondas (0075, 0078, 0080, 0084, 0089, 0092, 0093) a partir del
 // banco de preguntas (src/lib/questionBank.json): las preguntas
 // predeterminadas de la primera ronda (módulo 4) y la ronda final (módulo 6)
 // de cada asignatura van COPIADAS en la migración.
@@ -728,3 +728,249 @@ end $$;
 select estado, curso, detalle from _0089_estado order by estado, curso;
 `
 writeMigration('0089_rondas_matematicas_banco_rejilla.sql', sql89)
+
+// ── 0092: bancos «opciones en texto» (dic 2026) ───────────────────────────────
+// 1. Matemáticas: mismo banco (mt-NNN) y mismas rondas, pero en 23 preguntas las
+//    opciones que eran imagen ahora son texto (y en mt-165 se corrigió un
+//    superíndice). Se ACTUALIZAN en su lugar, en cualquier ronda donde estén:
+//    se conserva lo que eligió el tutor, cambian solo enunciado y opciones.
+// 2. Lectura y Sociales: bancos nuevos con la rejilla CEINFES ("lc-NNN",
+//    "sc-NNN") en lugar de los anteriores ("lec-NN", "soc-NN"). Mismas reglas
+//    que 0089: solo se reemplazan rondas cuyas preguntas vienen TODAS del banco
+//    anterior; las que tienen preguntas propias del tutor se informan.
+const MATE_DIC = ['mt-010', 'mt-011', 'mt-016', 'mt-021', 'mt-027', 'mt-038', 'mt-040', 'mt-044', 'mt-047', 'mt-050',
+  'mt-053', 'mt-130', 'mt-141', 'mt-142', 'mt-144', 'mt-152', 'mt-157', 'mt-165', 'mt-167', 'mt-168', 'mt-176', 'mt-188', 'mt-193']
+const CAMPOS_TEXTO = ['question', 'questionAfter', 'options', 'optionImages', 'image', 'imagePosition']
+const mateNuevas = Object.fromEntries(MATE_DIC.map(id => {
+  const mq = bankToModuleQuestion(byId[id], bank)
+  return [id, Object.fromEntries(CAMPOS_TEXTO.filter(k => mq[k] !== undefined).map(k => [k, mq[k]]))]
+}))
+const NUEVOS = [
+  { area: 'lectura', label: 'Lectura crítica', ref: "'d4aa2014-aa49-46d1-8ac3-7e5842fc8dc1'::uuid", viejo: '^lec-[0-9]+$', nuevo: '^lc-[0-9]{3}$' },
+  { area: 'sociales', label: 'Ciencias Sociales', ref: "'9e6ddb8b-bcf1-42c0-926b-cc8037cb70b3'::uuid", viejo: '^soc-[0-9]+$', nuevo: '^sc-[0-9]{3}$' },
+]
+for (const f of NUEVOS) {
+  for (const n of [1, 2]) {
+    const c = checkRound(f.area, ronda(f.area, n).questions)
+    if (!c.ok) throw new Error(`0092: la ronda ${n} de ${f.label} no cumple la guía: ${c.problems.join(' ')}`)
+  }
+}
+const bloqueArea = (f, tabla = '_0092_estado') => `
+-- ── ${f.label}: rondas con el banco nuevo ──
+do $$
+declare
+  v_base uuid := ${f.base || `(select coalesce(parent_course_id, id) from public.courses where id = ${f.ref})`};
+  v_r1 jsonb := ${dollar(f.area.slice(0, 3) + 'n1', ronda(f.area, 1))};
+  v_r2 jsonb := ${dollar(f.area.slice(0, 3) + 'n2', ronda(f.area, 2))};
+  c record; m record; v_ronda int; v_new jsonb; v_nombre text;
+  v_total int; v_viejas int; v_nuevas int;
+begin
+  if v_base is null then
+    insert into ${tabla} values ('${f.label}', 'CURSO NO ENCONTRADO', '—', 'No existe el curso en esta base de datos.');
+    return;
+  end if;
+  for c in
+    with recursive fam as (
+      select id from public.courses where id = v_base
+      union
+      select ch.id from public.courses ch join fam on ch.parent_course_id = fam.id
+    )
+    select co.id, co.name, co.draft_modules is not null as has_draft
+      from public.courses co join fam on fam.id = co.id
+     order by co.parent_course_id nulls first, co.name
+  loop
+    if c.has_draft then
+      insert into ${tabla} values ('${f.label}', 'BORRADOR PENDIENTE', c.name,
+        'Tiene un borrador sin publicar en el editor de ruta: descartarlo antes de publicar, o volverán las preguntas anteriores.');
+    end if;
+    foreach v_ronda in array array[4, 6] loop
+      v_new := case when v_ronda = 4 then v_r1 else v_r2 end;
+      v_nombre := case when v_ronda = 4 then 'primera ronda' else 'ronda final' end;
+      select * into m from public.course_modules where course_id = c.id and "order" = v_ronda;
+      if m.id is null then
+        insert into ${tabla} values ('${f.label}', 'SIN MÓDULO ' || v_ronda, c.name, 'La ruta no tiene módulo en esa posición.');
+        continue;
+      end if;
+      if not (m.type = 'challenge' and m.challenge_data->>'bank' = '${f.area}') then
+        insert into ${tabla} values ('${f.label}', 'NO ES RONDA', c.name,
+          format('%s (%s): no es una ronda del banco (%s). No se cambió.', m.title, v_nombre, m.type));
+        continue;
+      end if;
+      select count(*),
+             count(*) filter (where e->>'id' ~ '${f.viejo}'),
+             count(*) filter (where e->>'id' ~ '${f.nuevo}')
+        into v_total, v_viejas, v_nuevas
+        from jsonb_array_elements(coalesce(m.challenge_data->'questions', '[]'::jsonb)) as t(e);
+      if v_total > 0 and v_nuevas = v_total then
+        insert into ${tabla} values ('${f.label}', 'YA APLICADA', c.name, m.title || ' (' || v_nombre || ')');
+      elsif v_viejas = v_total then
+        update public.course_modules
+           set challenge_data = jsonb_set(m.challenge_data, '{questions}', v_new->'questions'),
+               updated_at = now()
+         where id = m.id;
+        insert into ${tabla} values ('${f.label}', 'REEMPLAZADA', c.name,
+          format('%s (%s): %s preguntas del banco anterior → %s del nuevo.', m.title, v_nombre, v_total, jsonb_array_length(v_new->'questions')));
+      else
+        insert into ${tabla} values ('${f.label}', 'NO TOCADO', c.name,
+          format('%s (%s): tiene %s preguntas propias del tutor, %s del banco anterior y %s del nuevo. Cámbialas desde el editor de ruta ("Elegir del banco").',
+                 m.title, v_nombre, v_total - v_viejas - v_nuevas, v_viejas, v_nuevas));
+      end if;
+    end loop;
+  end loop;
+end $$;
+`
+const sql91 = `-- ============================================================
+-- 0092_bancos_opciones_en_texto.sql
+-- GENERADO por scripts/build-rondas.mjs — no editar a mano.
+--
+-- Bancos de preguntas «dificultad media o alta — opciones en texto» (dic 2026):
+--
+-- 1. MATEMÁTICAS: mismo banco y mismas rondas. En ${MATE_DIC.length} preguntas las opciones
+--    que eran imagen ahora son texto o fórmula (y en mt-165 se corrigió un
+--    superíndice): ${MATE_DIC.join(', ')}.
+--    Se actualizan EN SU LUGAR en toda ronda de Matemáticas donde estén
+--    (predeterminada o elegida por el tutor): cambian solo ${CAMPOS_TEXTO.join(', ')};
+--    pista, tiempo, dificultad y lo demás se conservan.
+--
+-- 2. LECTURA CRÍTICA y SOCIALES Y CIUDADANAS: bancos nuevos con la rejilla CEINFES
+--    (${bank.questions.filter(q => q.area === 'lectura').length} preguntas "lc-NNN" y ${bank.questions.filter(q => q.area === 'sociales').length} "sc-NNN") reemplazan a TODO el banco
+--    anterior ("lec-NN", "soc-NN"). Módulos 4 (primera ronda, dificultad media)
+--    y 6 (ronda final, difícil), en la familia COMPLETA de cada curso:
+--      Lectura   primera: ${bank.defaults.lectura.r1.join(', ')}
+--                final:   ${bank.defaults.lectura.r2.join(', ')}
+--      Sociales  primera: ${bank.defaults.sociales.r1.join(', ')}
+--                final:   ${bank.defaults.sociales.r2.join(', ')}
+--    Todas cumplen la distribución por competencias de la Guía Saber 11 (3/4/3).
+--    - Ronda con preguntas TODAS del banco anterior → REEMPLAZADA (solo cambia
+--      challenge_data.questions: título, orden, XP y progreso se conservan).
+--    - Ronda con preguntas propias del tutor → NO TOCADO (se informa).
+--    - Ronda que ya tiene el banco nuevo → YA APLICADA.
+--
+-- No cambia funciones. Requiere 0080 y 0084. Idempotente.
+-- EJECUTAR en Supabase SQL Editor.
+-- ============================================================
+
+drop table if exists _0092_estado;
+create temp table _0092_estado (area text, estado text, curso text, detalle text);
+
+-- ── Matemáticas: preguntas actualizadas en su lugar ──
+do $$
+declare
+  v_new jsonb := ${dollar('mtdic', mateNuevas)};
+  v_campos text[] := array[${CAMPOS_TEXTO.map(k => `'${k}'`).join(', ')}];
+  m record; v_q jsonb; v_n int;
+begin
+  for m in
+    select cm.id, cm.title, co.name, cm.challenge_data
+      from public.course_modules cm join public.courses co on co.id = cm.course_id
+     where cm.challenge_data->>'bank' = 'matematicas'
+       and exists (select 1 from jsonb_array_elements(coalesce(cm.challenge_data->'questions', '[]'::jsonb)) e
+                    where v_new ? (e->>'id'))
+     order by co.name, cm."order"
+  loop
+    select jsonb_agg(case when v_new ? (e->>'id') then (e - v_campos) || (v_new->(e->>'id')) else e end order by ord),
+           count(*) filter (where v_new ? (e->>'id'))
+      into v_q, v_n
+      from jsonb_array_elements(m.challenge_data->'questions') with ordinality as t(e, ord);
+    if v_q = m.challenge_data->'questions' then
+      insert into _0092_estado values ('Matemáticas', 'YA APLICADA', m.name, m.title);
+    else
+      update public.course_modules
+         set challenge_data = jsonb_set(m.challenge_data, '{questions}', v_q), updated_at = now()
+       where id = m.id;
+      insert into _0092_estado values ('Matemáticas', 'ACTUALIZADA', m.name,
+        format('%s: %s pregunta(s) con las opciones en texto.', m.title, v_n));
+    end if;
+  end loop;
+end $$;
+${NUEVOS.map(bloqueArea).join('')}
+select area, estado, curso, detalle from _0092_estado order by area, estado, curso;
+`
+writeMigration('0092_bancos_opciones_en_texto.sql', sql91)
+
+// ── 0093: Ciencias Naturales con rejilla (dic 2026) ───────────────────────────
+// Biología (115, con las 25 de Ciencia, tecnología y sociedad), Física (62) y
+// Química (79): bancos «media o alta» con la rejilla CEINFES ("bi-", "fi-",
+// "qu-NNN") en lugar de los anteriores ("bio-", "fis-", "qui-NN"). Mismas reglas
+// que 0092. Además, mt-176: el «°» de sus opciones se dibujaba como superíndice
+// doble; se actualiza en su lugar como en 0092.
+const MATE_093 = ['mt-176']
+const mateNuevas93 = Object.fromEntries(MATE_093.map(id => {
+  const mq = bankToModuleQuestion(byId[id], bank)
+  return [id, Object.fromEntries(CAMPOS_TEXTO.filter(k => mq[k] !== undefined).map(k => [k, mq[k]]))]
+}))
+const famBase = (f) => FAMILIAS.find(x => x.area === f).ref
+  ? `(select coalesce(parent_course_id, id) from public.courses where id = ${FAMILIAS.find(x => x.area === f).ref})`
+  : `(select id from public.courses where parent_course_id is null and name like '%${FAMILIAS.find(x => x.area === f).nombre}' order by created_at limit 1)`
+const CIENCIAS = [
+  { area: 'biologia', label: 'Biología', base: famBase('biologia'), viejo: '^bio-[0-9]+$', nuevo: '^bi-[0-9]{3}$' },
+  { area: 'fisica', label: 'Física', base: famBase('fisica'), viejo: '^fis-[0-9]+$', nuevo: '^fi-[0-9]{3}$' },
+  { area: 'quimica', label: 'Química', base: famBase('quimica'), viejo: '^qui-[0-9]+$', nuevo: '^qu-[0-9]{3}$' },
+]
+for (const f of CIENCIAS) {
+  for (const n of [1, 2]) {
+    const c = checkRound(f.area, ronda(f.area, n).questions)
+    if (!c.ok) throw new Error(`0093: la ronda ${n} de ${f.label} no cumple la guía: ${c.problems.join(' ')}`)
+  }
+}
+const nArea = (a) => bank.questions.filter(q => q.area === a).length
+const sql93 = `-- ============================================================
+-- 0093_bancos_ciencias_rejilla.sql
+-- GENERADO por scripts/build-rondas.mjs — no editar a mano.
+--
+-- CIENCIAS NATURALES: bancos «dificultad media o alta» con la rejilla CEINFES
+-- (dic 2026) reemplazan a TODO el banco anterior ("bio-", "fis-", "qui-NN"):
+--   Biología ${nArea('biologia')} "bi-NNN" (incluye las 25 de Ciencia, tecnología y sociedad),
+--   Física ${nArea('fisica')} "fi-NNN" y Química ${nArea('quimica')} "qu-NNN".
+-- Módulos 4 (primera ronda, dificultad media) y 6 (ronda final, difícil), en
+-- la familia COMPLETA de cada curso, con el reparto de la Guía Saber 11 (3/3/4):
+${CIENCIAS.map(f => `--   ${f.label.padEnd(9)} primera: ${bank.defaults[f.area].r1.join(', ')}
+--             final:   ${bank.defaults[f.area].r2.join(', ')}`).join('\n')}
+--   - Ronda con preguntas TODAS del banco anterior → REEMPLAZADA.
+--   - Ronda con preguntas propias del tutor → NO TOCADO (se informa).
+--   - Ronda que ya tiene el banco nuevo → YA APLICADA.
+--
+-- Matemáticas: ${MATE_093.join(', ')} se actualiza en su lugar (el «°» de sus opciones
+-- se dibujaba como superíndice doble). Mismo mecanismo que 0092.
+--
+-- No cambia funciones. Requiere 0080 y 0084. Idempotente.
+-- EJECUTAR en Supabase SQL Editor.
+-- ============================================================
+
+drop table if exists _0093_estado;
+create temp table _0093_estado (area text, estado text, curso text, detalle text);
+
+-- ── Matemáticas: preguntas actualizadas en su lugar ──
+do $$
+declare
+  v_new jsonb := ${dollar('mt93', mateNuevas93)};
+  v_campos text[] := array[${CAMPOS_TEXTO.map(k => `'${k}'`).join(', ')}];
+  m record; v_q jsonb; v_n int;
+begin
+  for m in
+    select cm.id, cm.title, co.name, cm.challenge_data
+      from public.course_modules cm join public.courses co on co.id = cm.course_id
+     where cm.challenge_data->>'bank' = 'matematicas'
+       and exists (select 1 from jsonb_array_elements(coalesce(cm.challenge_data->'questions', '[]'::jsonb)) e
+                    where v_new ? (e->>'id'))
+     order by co.name, cm."order"
+  loop
+    select jsonb_agg(case when v_new ? (e->>'id') then (e - v_campos) || (v_new->(e->>'id')) else e end order by ord),
+           count(*) filter (where v_new ? (e->>'id'))
+      into v_q, v_n
+      from jsonb_array_elements(m.challenge_data->'questions') with ordinality as t(e, ord);
+    if v_q = m.challenge_data->'questions' then
+      insert into _0093_estado values ('Matemáticas', 'YA APLICADA', m.name, m.title);
+    else
+      update public.course_modules
+         set challenge_data = jsonb_set(m.challenge_data, '{questions}', v_q), updated_at = now()
+       where id = m.id;
+      insert into _0093_estado values ('Matemáticas', 'ACTUALIZADA', m.name,
+        format('%s: %s pregunta(s) actualizada(s).', m.title, v_n));
+    end if;
+  end loop;
+end $$;
+${CIENCIAS.map(f => bloqueArea(f, '_0093_estado')).join('')}
+select area, estado, curso, detalle from _0093_estado order by area, estado, curso;
+`
+writeMigration('0093_bancos_ciencias_rejilla.sql', sql93)

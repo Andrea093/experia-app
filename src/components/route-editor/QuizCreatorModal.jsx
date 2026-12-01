@@ -17,8 +17,10 @@ const isBlank = (q) => !q.question?.trim() && (q.options || []).every(o => !o?.t
 // Pregunta copiada del banco: su evidencia la fija el banco, no se puede cambiar
 // (si no, bastaría con reetiquetar para "cuadrar" el reparto de competencias).
 // "mt-NNN": banco de Matemáticas desde nov 2026; "mate-NN": el anterior, que
-// sigue copiado en rondas ya guardadas.
-const isBankQuestionId = (id) => /^(mt|mate|bio|qui|fis|lec|soc)-\d+$/.test(id || '')
+// sigue copiado en rondas ya guardadas. "lc-NNN" / "sc-NNN": Lectura y Sociales
+// desde dic 2026 ("lec-NN" / "soc-NN", los anteriores, siguen en rondas guardadas).
+// "bi-" / "fi-" / "qu-NNN": Ciencias desde dic 2026 (antes "bio-", "fis-", "qui-NN").
+const isBankQuestionId = (id) => /^(mt|mate|bio|qui|fis|lec|soc|lc|sc|bi|fi|qu)-\d+$/.test(id || '')
 
 // Evidencia de la Guía Saber 11 de una pregunta (obligatoria en una ronda).
 const EvidenceSelect = ({ area, question, onChange }) => {
