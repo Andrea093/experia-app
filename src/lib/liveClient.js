@@ -148,15 +148,19 @@ export const fetchParticipants = async (sessionId) => {
     .eq('session_id', sessionId).order('score', { ascending: false }).order('joined_at', { ascending: true })
   return data || []
 }
-// ¿Este estudiante ya ENTRÓ alguna vez a una clase en vivo de este curso (o de
-// su familia: ruta base y copias por colegio)? Candado de TODOS los cursos
-// (dic 2026, 0091): hasta entrar a su primera clase con el código, el curso
-// queda bloqueado; después, habilitado para siempre. RPC porque
-// live_participants.user_id no es legible por la tabla directo (0029).
-export const hasJoinedLiveCourse = async (courseId) => {
-  const { data, error } = await supabase.rpc('has_joined_live_course', { p_course_id: courseId })
-  if (error) throw error
-  return !!data
+// ¿Puede este estudiante usar el curso? (candado de la primera clase en vivo).
+// Dos lógicas (0094): si el curso BASE de la familia tiene
+// `requires_live_to_start`, el curso se abre al ENTRAR a su primera clase en
+// vivo (y queda abierto para siempre); si no, basta con el acceso que el admin
+// dio a mano. RPC porque live_participants.user_id no es legible directo (0029).
+// Mientras 0094 no esté aplicada, cae a la regla de 0091 (todos los cursos).
+export const isLiveGateOpen = async (courseId) => {
+  const { data, error } = await supabase.rpc('live_gate_open', { p_course_id: courseId })
+  if (!error) return !!data
+  if (error.code !== 'PGRST202') throw error // PGRST202 = la función aún no existe
+  const old = await supabase.rpc('has_joined_live_course', { p_course_id: courseId })
+  if (old.error) throw old.error
+  return !!old.data
 }
 // `moduleId`: el número de pregunta se repite entre las rondas de una misma clase
 // (0086), así que sin filtrar se mezclarían las respuestas de ambas.

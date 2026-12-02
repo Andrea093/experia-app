@@ -3,7 +3,7 @@ import { useStore, nav, doLogout } from './store/store.jsx'
 import { selectActiveCourseTheme, selectHasManyRooms, selectHasThemedCourse, wasRoomChosen, CLONE_PAGES } from './store/store.jsx'
 import { startIdleWatch } from './lib/idleTimeout.js'
 import { applySavedTheme, applyLightOnly } from './lib/theme.js'
-import { useGuidedSession, hasJoinedLiveCourse } from './lib/liveClient.js'
+import { useGuidedSession, isLiveGateOpen } from './lib/liveClient.js'
 import { NotifManager } from './components/ui.jsx'
 import CourseAmbient from './components/CourseAmbient.jsx'
 import { OnboardingModal } from './components/Onboarding.jsx'
@@ -156,12 +156,13 @@ const App = () => {
   const guided         = useGuidedSession(isLoggedIn && user?.role === 'student' ? (effectiveCourseId || enrolledCourse) : null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
 
-  // ⚠️ Candado de TODOS los cursos (dic 2026, 0091). Mientras el estudiante
-  // no haya ENTRADO nunca a una clase en vivo de este curso (con el código de
-  // su profesor), no puede usar el curso. Al entrar a la primera queda
-  // habilitado para siempre (y para toda la familia del curso: ruta base y
-  // copias por colegio). Reemplaza al candado opcional `requires_live_to_start`
-  // (0063), que solo aplicaba a Matemáticas y se abría al TERMINAR la clase.
+  // ⚠️ Candado de la primera clase en vivo (0091, por curso desde 0094). En un
+  // curso cuyo curso BASE tiene `requires_live_to_start` (asignaturas), el
+  // estudiante no puede usarlo hasta ENTRAR a una clase en vivo con el código
+  // de su profesor; desde ahí queda habilitado para siempre (toda la familia:
+  // ruta base y copias por colegio). Los cursos sin ese interruptor (DCE,
+  // GENIA, MOOC…) se abren solo con el acceso que da el admin. El estado se
+  // sigue llamando `hasLiveHistory`, pero significa "el curso está abierto".
   const liveGateCourseId = useStore(s => s.effectiveCourseId || s.enrolledCourseId);
   const [hasLiveHistory, setHasLiveHistory] = React.useState(null); // null = aún sin resolver
 
@@ -181,7 +182,7 @@ const App = () => {
     let alive = true, timer = null;
     // Si la consulta falla (red), se reintenta: no se abre el curso por un
     // error, pero tampoco se queda bloqueado para siempre quien ya lo tenía.
-    const check = () => hasJoinedLiveCourse(liveGateCourseId)
+    const check = () => isLiveGateOpen(liveGateCourseId)
       .then(v => { if (alive) setHasLiveHistory(v); })
       .catch(() => { if (alive) timer = setTimeout(check, 5000); });
     check();

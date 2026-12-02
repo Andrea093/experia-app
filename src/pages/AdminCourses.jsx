@@ -167,7 +167,10 @@ const CourseForm = ({ initial, onSave, onCancel }) => {
     coverImage: initial?.cover_image || '',
     areaId: initial?.area_id || '',
     theme: initial?.theme || '',
+    requiresLive: !!initial?.requires_live_to_start,
   })
+  // El interruptor se lee del curso BASE (0094): en una copia por colegio no se muestra.
+  const isFork = !!initial?.parent_course_id
   const [saving, setSaving] = React.useState(false)
   const [error, setError]   = React.useState('')
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -241,6 +244,22 @@ const CourseForm = ({ initial, onSave, onCancel }) => {
           </div>
         )}
       </div>
+      {!isFork && (
+        <div>
+          <label style={lbl}>🔒 Apertura del curso</label>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14, cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.requiresLive} onChange={e => set('requiresLive', e.target.checked)}
+              style={{ marginTop: 3, width: 16, height: 16, cursor: 'pointer' }} />
+            <span>
+              Se abre en la primera clase en vivo
+              <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
+                Marcado: el estudiante no puede usar el curso hasta entrar a una clase en vivo con el código de su profesor.
+                Sin marcar: el curso se abre apenas tiene acceso (habilitado a mano). Aplica también a las copias por colegio.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
       {error && (
         <div style={{ padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FECACA', fontSize: 13, color: 'var(--error)', marginBottom: 4 }}>
           ⚠️ {error}
@@ -927,12 +946,13 @@ const AdminCourses = () => {
   }
 
   const handleCreate = async (form) => {
-    await createCourse({ name: form.name, description: form.description, color: form.color, coverImage: form.coverImage, areaId: form.areaId || null, theme: form.theme || null })
+    await createCourse({ name: form.name, description: form.description, color: form.color, coverImage: form.coverImage, areaId: form.areaId || null, theme: form.theme || null, requiresLive: form.requiresLive })
     setShowCreate(false)
   }
 
   const handleUpdate = async (form) => {
-    await updateCourse(editCourse.id, { name: form.name, description: form.description, color: form.color, cover_image: form.coverImage, area_id: form.areaId || null, theme: form.theme || null })
+    await updateCourse(editCourse.id, { name: form.name, description: form.description, color: form.color, cover_image: form.coverImage, area_id: form.areaId || null, theme: form.theme || null,
+      ...(editCourse.parent_course_id ? {} : { requires_live_to_start: form.requiresLive }) })
     setEditCourse(null)
   }
 

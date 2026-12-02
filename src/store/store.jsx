@@ -1849,12 +1849,13 @@ const loadSessionCatalogs = () => {
     .finally(() => XS.set({ coursesLoaded: true }));
 };
 
-const createCourse = async ({ name, description, color, coverImage, areaId, theme }) => {
+const createCourse = async ({ name, description, color, coverImage, areaId, theme, requiresLive }) => {
   const { data, error } = await supabase.from('courses').insert({
     name, description, color: color || '#E8732C',
     cover_image: coverImage || null, is_active: true,
     area_id: areaId || null,
     theme: theme || null,
+    ...(requiresLive ? { requires_live_to_start: true } : {}),
   }).select().single();
   if (error) { console.error('createCourse:', error); throw new Error(error.message); }
   await loadCourses();
