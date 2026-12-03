@@ -265,11 +265,15 @@ FIXES = {
 # ── Texto de apoyo ───────────────────────────────────────────────────────────
 FUENTE = re.compile(r'^(Tomado|Adaptado|Fuente|Recuperado|Extraído)\b', re.I)
 
+# Imágenes decorativas que se quitan (dic 2026): la portada del libro en
+# «El rastro de tu sangre en la nieve» (textos de lc-001 a lc-003).
+SIN_IMAGEN = {'lct-001', 'lct-002', 'lct-003'}
+
 
 def _pasaje(stem, pub, pid):
     """Segmentos del texto (todo menos la pregunta) → texto de apoyo."""
     textos = [v for k, v in stem if k == 'texto']
-    imgs = [v for k, v in stem if k == 'img']
+    imgs = [] if pid in SIN_IMAGEN else [v for k, v in stem if k == 'img']
     fuente = [x for x in textos if FUENTE.match(x)]
     parrafos = [x for x in textos if not FUENTE.match(x)]
     p = {'intro': 'Lee el siguiente texto y responde.' if parrafos else 'Observa la siguiente imagen y responde.'}

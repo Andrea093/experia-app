@@ -300,17 +300,41 @@ export const joinClassPresence = (sessionId, who) => {
   }
 }
 // Profesor: cb({ [pid]: { pid, name, away } }) en cada cambio. No se registra.
+// ⚠️ No usar ch.presenceState() (dic 2026): con realtime-js 2.106 el estado
+// nunca suelta los registros viejos (pierden su presence_ref y el "leave" no
+// los encuentra). Un estudiante que se iba seguía "en la clase" y uno que
+// dejaba la pestaña seguía con su registro "presente" al lado del "fuera", así
+// que el profesor no recibía NINGÚN aviso. Los eventos join/leave sí llegan
+// bien: se lleva la cuenta aquí. Un cambio de estado llega como join (nuevo)
+// + leave (viejo); la salida, como un leave que deja la cuenta en 0.
+// Probado contra el Realtime real con dos clientes (salir, volver, cerrar, y
+// profesor que abre el panel tarde).
 export const watchClassPresence = (sessionId, cb) => {
   const ch = presenceChannel(sessionId, 'host')
+  const live = {} // clave → { n: registros abiertos, meta: el más reciente }
   const emit = () => {
     const out = {}
-    Object.values(ch.presenceState()).forEach(metas => {
-      const m = metas[metas.length - 1]
-      if (m?.pid) out[m.pid] = { pid: m.pid, name: m.name, away: !!metas.every(x => x.away) }
+    Object.values(live).forEach(({ meta: m }) => {
+      if (m?.pid) out[m.pid] = { pid: m.pid, name: m.name, away: !!m.away }
     })
     cb(out)
   }
-  ch.on('presence', { event: 'sync' }, emit).subscribe()
+  ch.on('presence', { event: 'join' }, ({ key, newPresences }) => {
+    if (key === 'host' || !newPresences?.length) return
+    const cur = live[key] || { n: 0, meta: null }
+    live[key] = { n: cur.n + newPresences.length, meta: newPresences[newPresences.length - 1] }
+    emit()
+  })
+  ch.on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+    const cur = live[key]
+    if (!cur) return
+    const n = cur.n - (leftPresences?.length || 1)
+    if (n <= 0) delete live[key]; else live[key] = { ...cur, n }
+    emit()
+  })
+  // Sin reiniciar la cuenta al reconectar: la librería manda a todos otra vez
+  // como join y a los registros viejos como leave, y la cuenta queda igual.
+  ch.subscribe()
   return ch
 }
 

@@ -34,6 +34,7 @@ const CompetenciaRow = ({ label, correct, total }) => (
 const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallbackItems = null }) => {
   const [items, setItems] = React.useState(null)
   const [failed, setFailed] = React.useState(false)
+  const [why, setWhy] = React.useState('') // motivo del servidor, para diagnosticar
   const [attempt, setAttempt] = React.useState(0)
   // Respuestas de todo el curso (nov 2026): para compararse con el promedio y
   // conocer el componente de cada pregunta. Si fallan, se muestra lo de antes.
@@ -51,7 +52,7 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
       .catch((e) => {
         if (!alive) return
         if (n < RETRY_MS.length) timer = setTimeout(() => run(n + 1), RETRY_MS[n])
-        else { console.warn('[live] resultados no disponibles:', e?.message || e); setFailed(true) }
+        else { console.warn('[live] resultados no disponibles:', e?.message || e); setWhy(e?.message || String(e)); setFailed(true) }
       })
     setFailed(false)
     run(0)
@@ -70,6 +71,7 @@ const LiveResults = ({ sessionId, participant, cardStyle, moduleId = null, fallb
         background: 'var(--white)', cursor: 'pointer', fontFamily: 'var(--font)', fontSize: 13, fontWeight: 700, color: 'var(--dark)' }}>
         Ver mis resultados
       </button>
+      {why && <div style={{ marginTop: 10, fontSize: 11, color: 'var(--subtle)' }}>Detalle: {why}</div>}
     </div>
   )
   if (!data) return (
